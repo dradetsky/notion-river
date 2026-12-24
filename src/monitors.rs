@@ -594,12 +594,18 @@ mod tests {
 
     #[test]
     fn canonical_strips_connector() {
-        assert_eq!(canonical_descriptor("LG HDR 4K 503NTWG54001 (DP-3)"), "LG HDR 4K 503NTWG54001");
+        assert_eq!(
+            canonical_descriptor("LG HDR 4K 503NTWG54001 (DP-3)"),
+            "LG HDR 4K 503NTWG54001"
+        );
     }
 
     #[test]
     fn canonical_keeps_paren_in_name() {
-        assert_eq!(canonical_descriptor("Some (Test) Monitor"), "Some (Test) Monitor");
+        assert_eq!(
+            canonical_descriptor("Some (Test) Monitor"),
+            "Some (Test) Monitor"
+        );
     }
 
     #[test]
@@ -736,7 +742,9 @@ mod tests {
         // A change resets the timer: not quiet until SETTLE_DELAY elapses.
         mons.note_topology_change(now);
         assert!(!mons.topology_quiet_for(SETTLE_DELAY, now));
-        assert!(!mons.topology_quiet_for(SETTLE_DELAY, now + SETTLE_DELAY - Duration::from_millis(1)));
+        assert!(
+            !mons.topology_quiet_for(SETTLE_DELAY, now + SETTLE_DELAY - Duration::from_millis(1))
+        );
         assert!(mons.topology_quiet_for(SETTLE_DELAY, now + SETTLE_DELAY));
     }
 

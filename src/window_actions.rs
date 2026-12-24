@@ -123,10 +123,8 @@ impl WindowManager {
                                 if win.last_proposed_width != output_info.width
                                     || win.last_proposed_height != output_info.height
                                 {
-                                    win.proxy.propose_dimensions(
-                                        output_info.width,
-                                        output_info.height,
-                                    );
+                                    win.proxy
+                                        .propose_dimensions(output_info.width, output_info.height);
                                     win.last_proposed_width = output_info.width;
                                     win.last_proposed_height = output_info.height;
                                 }
@@ -600,15 +598,19 @@ impl WindowManager {
             crate::protocol::river_output_v1::RiverOutputV1,
         >,
     ) -> Result<(), String> {
-        let source = name.and_then(|name| self.workspaces.workspace_by_name(name))
+        let source = name
+            .and_then(|name| self.workspaces.workspace_by_name(name))
             .unwrap_or_else(|| self.workspaces.focused_workspace())
-            .active_output.and_then(|id| self.workspaces.output(id))
+            .active_output
+            .and_then(|id| self.workspaces.output(id))
             .map(|output| output.usable_rect());
         self.workspaces.move_workspace_to_output(name, output)?;
         let workspace = self.workspaces.focused_workspace();
         let focused_frame = workspace.focused_frame;
         let frames = workspace.root.all_frame_ids();
-        let destination_output = workspace.active_output.and_then(|id| self.workspaces.output(id))
+        let destination_output = workspace
+            .active_output
+            .and_then(|id| self.workspaces.output(id))
             .expect("a successful move has a connected output");
         let destination = destination_output.usable_rect();
         for win in &mut self.windows {
@@ -622,16 +624,21 @@ impl WindowManager {
                 if win.floating {
                     win.float_x = destination_output.x;
                     win.float_y = destination_output.y;
-                    win.proxy.propose_dimensions(destination_output.width, destination_output.height);
+                    win.proxy
+                        .propose_dimensions(destination_output.width, destination_output.height);
                     win.last_proposed_width = destination_output.width;
                     win.last_proposed_height = destination_output.height;
                 }
             } else if win.floating {
                 if let Some(source) = source {
-                    win.float_x = (win.float_x + destination.x - source.x)
-                        .clamp(destination.x, destination.x + (destination.width - win.width).max(0));
-                    win.float_y = (win.float_y + destination.y - source.y)
-                        .clamp(destination.y, destination.y + (destination.height - win.height).max(0));
+                    win.float_x = (win.float_x + destination.x - source.x).clamp(
+                        destination.x,
+                        destination.x + (destination.width - win.width).max(0),
+                    );
+                    win.float_y = (win.float_y + destination.y - source.y).clamp(
+                        destination.y,
+                        destination.y + (destination.height - win.height).max(0),
+                    );
                 } else {
                     win.position_floating(destination);
                 }
@@ -1031,11 +1038,13 @@ mod tests {
         wm.perform_action(Action::ToggleFloat, &wm_proxy, &HashMap::new());
         assert!(wm.windows[0].floating);
         assert_eq!(wm.focused_floating, Some(10));
-        assert!(wm.workspaces.workspaces[0]
-            .root
-            .find_frame(fid)
-            .unwrap()
-            .is_empty());
+        assert!(
+            wm.workspaces.workspaces[0]
+                .root
+                .find_frame(fid)
+                .unwrap()
+                .is_empty()
+        );
 
         // Toggle again: unfloats back into the focused frame.
         wm.perform_action(Action::ToggleFloat, &wm_proxy, &HashMap::new());

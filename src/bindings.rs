@@ -44,6 +44,31 @@ pub fn parse_modifiers(s: &str) -> u32 {
     mods
 }
 
+/// Parse modifier names strictly for settings where an empty or misspelled
+/// modifier would leave the feature unusable.
+pub fn parse_modifiers_strict(s: &str) -> Result<u32, String> {
+    let mut mods = 0u32;
+    for part in s.split('+') {
+        let modifier = match part.trim().to_lowercase().as_str() {
+            "super" | "mod4" | "logo" => modifiers::MOD4,
+            "alt" | "mod1" => modifiers::MOD1,
+            "shift" => modifiers::SHIFT,
+            "ctrl" | "control" => modifiers::CTRL,
+            "mod3" => modifiers::MOD3,
+            "mod5" => modifiers::MOD5,
+            "" => return Err("modifier must not be empty".to_string()),
+            other => return Err(format!("unknown modifier '{other}'")),
+        };
+        mods |= modifier;
+    }
+
+    if mods == 0 {
+        Err("at least one modifier is required".to_string())
+    } else {
+        Ok(mods)
+    }
+}
+
 /// Look up an xkb keysym by name.
 /// Falls back to case-insensitive search if exact match fails.
 pub fn keysym_from_name(name: &str) -> Option<u32> {
@@ -411,7 +436,8 @@ fn bind(out: &mut Vec<BindingConfig>, mods: &str, key: &str, action: &str, args:
 /// Get bindings for a profile, falling back to built-in defaults, with the
 /// config's `extra_bindings` applied on top.
 pub fn get_profile_bindings(config: &Config) -> (Vec<BindingConfig>, Vec<BindingConfig>) {
-    let (mut normal, mut resize) = if let Some(profile) = config.profiles.get(&config.active_profile)
+    let (mut normal, mut resize) = if let Some(profile) =
+        config.profiles.get(&config.active_profile)
         && !profile.bindings.is_empty()
     {
         // The active profile has custom bindings in config.
@@ -472,9 +498,30 @@ mod tests {
 
         let restart_keys: Vec<_> = normal
             .iter()
-            .filter(|b| b.key == "r" && parse_modifiers(&b.modifiers) == parse_modifiers("super+shift"))
+            .filter(|b| {
+                b.key == "r" && parse_modifiers(&b.modifiers) == parse_modifiers("super+shift")
+            })
             .collect();
-        assert_eq!(restart_keys.len(), 1, "override must replace, not duplicate");
+        assert_eq!(
+            restart_keys.len(),
+            1,
+            "override must replace, not duplicate"
+        );
         assert_eq!(restart_keys[0].action, "reload_config");
+    }
+
+    #[test]
+    fn strict_modifier_parser_accepts_modifier_combinations() {
+        assert_eq!(
+            parse_modifiers_strict("super+shift").unwrap(),
+            modifiers::MOD4 | modifiers::SHIFT
+        );
+    }
+
+    #[test]
+    fn strict_modifier_parser_rejects_empty_and_unknown_modifiers() {
+        assert!(parse_modifiers_strict("").is_err());
+        assert!(parse_modifiers_strict("super+unknown").is_err());
+        assert!(parse_modifiers_strict("mod2").is_err());
     }
 }

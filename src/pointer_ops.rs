@@ -329,10 +329,16 @@ impl WindowManager {
             return false;
         };
 
-        if let Some(frame) = self.workspaces.workspaces[dst_ws].root.find_frame_mut(dst_fid) {
+        if let Some(frame) = self.workspaces.workspaces[dst_ws]
+            .root
+            .find_frame_mut(dst_fid)
+        {
             frame.replace_window(displaced_id, dragged);
         }
-        if let Some(frame) = self.workspaces.workspaces[src_ws].root.find_frame_mut(src_fid) {
+        if let Some(frame) = self.workspaces.workspaces[src_ws]
+            .root
+            .find_frame_mut(src_fid)
+        {
             frame.replace_window(window_id, displaced);
         }
 

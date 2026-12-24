@@ -412,7 +412,8 @@ impl SplitNode {
             SplitNode::Split { first, second, .. } => {
                 // Check if first child is the target leaf
                 if let SplitNode::Leaf(frame) = first.as_ref()
-                    && frame.id == target_id && frame.is_empty()
+                    && frame.id == target_id
+                    && frame.is_empty()
                 {
                     let sibling = std::mem::replace(second.as_mut(), SplitNode::single_frame());
                     *self = sibling;
@@ -420,7 +421,8 @@ impl SplitNode {
                 }
                 // Check if second child is the target leaf
                 if let SplitNode::Leaf(frame) = second.as_ref()
-                    && frame.id == target_id && frame.is_empty()
+                    && frame.id == target_id
+                    && frame.is_empty()
                 {
                     let sibling = std::mem::replace(first.as_mut(), SplitNode::single_frame());
                     *self = sibling;
@@ -987,13 +989,7 @@ impl SplitNode {
 
     /// Adjust the split ratio closest to the pointer position.
     /// `area` is the output rect, `px`/`py` is the pointer position.
-    pub fn adjust_ratio_at(
-        &mut self,
-        area: Rect,
-        px: i32,
-        py: i32,
-        gap: i32,
-    ) -> bool {
+    pub fn adjust_ratio_at(&mut self, area: Rect, px: i32, py: i32, gap: i32) -> bool {
         match self {
             SplitNode::Leaf(_) => false,
             SplitNode::Split {
@@ -1066,11 +1062,19 @@ impl SplitNode {
                 let new_ratio = match orientation {
                     Orientation::Horizontal => {
                         let usable = (area.width - gap) as f32;
-                        if usable > 0.0 { (px - area.x) as f32 / usable } else { *ratio }
+                        if usable > 0.0 {
+                            (px - area.x) as f32 / usable
+                        } else {
+                            *ratio
+                        }
                     }
                     Orientation::Vertical => {
                         let usable = (area.height - gap) as f32;
-                        if usable > 0.0 { (py - area.y) as f32 / usable } else { *ratio }
+                        if usable > 0.0 {
+                            (py - area.y) as f32 / usable
+                        } else {
+                            *ratio
+                        }
                     }
                 };
                 let clamped = new_ratio.clamp(0.1, 0.9);
@@ -1506,17 +1510,22 @@ impl SplitNode {
                     Orientation::Horizontal => {
                         let fw = ((area.width - gap) as f32 * *ratio) as i32;
                         let sw = area.width - gap - fw;
-                        (Rect::new(area.x, area.y, fw, area.height),
-                         Rect::new(area.x + fw + gap, area.y, sw, area.height))
+                        (
+                            Rect::new(area.x, area.y, fw, area.height),
+                            Rect::new(area.x + fw + gap, area.y, sw, area.height),
+                        )
                     }
                     Orientation::Vertical => {
                         let fh = ((area.height - gap) as f32 * *ratio) as i32;
                         let sh = area.height - gap - fh;
-                        (Rect::new(area.x, area.y, area.width, fh),
-                         Rect::new(area.x, area.y + fh + gap, area.width, sh))
+                        (
+                            Rect::new(area.x, area.y, area.width, fh),
+                            Rect::new(area.x, area.y + fh + gap, area.width, sh),
+                        )
                     }
                 };
-                let child_dist = first.closest_boundary_dist(first_area, px, py, gap)
+                let child_dist = first
+                    .closest_boundary_dist(first_area, px, py, gap)
                     .into_iter()
                     .chain(second.closest_boundary_dist(second_area, px, py, gap))
                     .min();
@@ -1693,11 +1702,13 @@ mod tests {
     fn split_frame_at_can_place_the_new_frame_first() {
         let mut tree = SplitNode::single_frame();
         let existing = tree.first_frame_id();
-        tree.find_frame_mut(existing).unwrap().add_window(WindowRef {
-            window_id: 1,
-            app_id: "foot".to_string(),
-            title: "terminal".to_string(),
-        });
+        tree.find_frame_mut(existing)
+            .unwrap()
+            .add_window(WindowRef {
+                window_id: 1,
+                app_id: "foot".to_string(),
+                title: "terminal".to_string(),
+            });
 
         let new_id = tree
             .split_frame_at(existing, Orientation::Vertical, 0.5, true)
@@ -1739,7 +1750,11 @@ mod tests {
         assert_eq!(old.window_id, 2);
         assert_eq!(frame.active_tab, 1);
         assert_eq!(
-            frame.windows.iter().map(|w| w.window_id).collect::<Vec<_>>(),
+            frame
+                .windows
+                .iter()
+                .map(|w| w.window_id)
+                .collect::<Vec<_>>(),
             vec![1, 9, 3]
         );
         // The replacement inherits the old window's place in the MRU stack, so
@@ -2073,9 +2088,15 @@ mod tests {
             .split_frame(top_right, Orientation::Vertical, 0.5)
             .unwrap();
 
-        assert_eq!(tree.frame_ids_at_path(&[]), vec![left, top_right, bottom_right]);
+        assert_eq!(
+            tree.frame_ids_at_path(&[]),
+            vec![left, top_right, bottom_right]
+        );
         assert_eq!(tree.frame_ids_at_path(&[true]), vec![left]);
-        assert_eq!(tree.frame_ids_at_path(&[false]), vec![top_right, bottom_right]);
+        assert_eq!(
+            tree.frame_ids_at_path(&[false]),
+            vec![top_right, bottom_right]
+        );
         assert_eq!(tree.frame_ids_at_path(&[false, true]), vec![top_right]);
         assert!(tree.frame_ids_at_path(&[true, false]).is_empty());
 

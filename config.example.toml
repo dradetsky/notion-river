@@ -5,6 +5,8 @@
 active_profile = "i3_neo"
 
 [general]
+# Reveal tab bars and Waybar while this modifier (or combination) is held.
+reveal_modifier = "super"
 # Use physical key positions (layout index 0) instead of logical keysyms.
 # This makes keybindings work identically across keyboard layouts (e.g. Neo, Dvorak).
 physical_keys = true

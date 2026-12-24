@@ -42,8 +42,13 @@ fn main() {
         || args[0] == "subscribe-output";
 
     let cmd = match args[0].as_str() {
-        "list-windows" | "list-workspaces" | "subscribe-workspaces" | "save-monitors"
-        | "forget-monitors" | "toggle-floating-split" | "get-log-level" => {
+        "list-windows"
+        | "list-workspaces"
+        | "subscribe-workspaces"
+        | "save-monitors"
+        | "forget-monitors"
+        | "toggle-floating-split"
+        | "get-log-level" => {
             if args.len() != 1 {
                 usage();
                 std::process::exit(2);

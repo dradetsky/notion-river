@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::os::unix::io::{AsFd, AsRawFd, FromRawFd};
 
+use wayland_client::Proxy;
+use wayland_client::QueueHandle;
 use wayland_client::protocol::{
     wl_buffer::WlBuffer,
     wl_compositor::WlCompositor,
@@ -13,8 +15,6 @@ use wayland_client::protocol::{
     wl_shm_pool::WlShmPool,
     wl_surface::WlSurface,
 };
-use wayland_client::Proxy;
-use wayland_client::QueueHandle;
 
 use crate::layout::{Frame, FrameId, Rect};
 use crate::protocol::river_decoration_v1::RiverDecorationV1;
@@ -261,7 +261,8 @@ impl DecorationManager {
     /// Remove a window's tiled decoration and its input lookup.
     pub fn remove(&mut self, window_id: u64) {
         if let Some(dec) = self.decorations.remove(&window_id) {
-            self.surface_to_window.remove(&dec.surface.id().protocol_id());
+            self.surface_to_window
+                .remove(&dec.surface.id().protocol_id());
             if let Some(buf) = dec.buffer {
                 buf.destroy();
             }
@@ -1106,10 +1107,8 @@ impl DragPreview {
         let bw = 2usize;
         for y in 0..h {
             for x in 0..w {
-                let on_border = y < bw
-                    || y >= h.saturating_sub(bw)
-                    || x < bw
-                    || x >= w.saturating_sub(bw);
+                let on_border =
+                    y < bw || y >= h.saturating_sub(bw) || x < bw || x >= w.saturating_sub(bw);
                 pixels[y * w + x] = if on_border { border } else { color };
             }
         }
@@ -1240,10 +1239,14 @@ impl ResizeHighlight {
         let premul_color = premultiply_argb(color);
         let needs_redraw = !self.visible
             || self.buffer.is_none()
-            || self.last_geom.is_none_or(|(_, _, lw, lh)| lw != pw || lh != ph)
+            || self
+                .last_geom
+                .is_none_or(|(_, _, lw, lh)| lw != pw || lh != ph)
             || self.last_color != premul_color;
-        let moved =
-            !self.visible || self.last_geom.is_none_or(|(lx, ly, _, _)| lx != px || ly != py);
+        let moved = !self.visible
+            || self
+                .last_geom
+                .is_none_or(|(lx, ly, _, _)| lx != px || ly != py);
 
         if !needs_redraw && !moved {
             if let Some(ref node) = self.node {
@@ -1709,7 +1712,8 @@ impl ResizeSizeBadge {
             self.logical_height = rendered.logical_height;
         }
 
-        let (px, py) = clamp_badge_position(anchor, bounds, self.logical_width, self.logical_height);
+        let (px, py) =
+            clamp_badge_position(anchor, bounds, self.logical_width, self.logical_height);
         let moved = !self.visible || px != self.last_x || py != self.last_y;
         self.node.place_top();
         if moved {
@@ -1860,16 +1864,25 @@ mod tests {
         assert_eq!(b1.buffer_scale, 1);
         assert_eq!(b1.buffer_width, b1.logical_width);
         assert_eq!(b1.buffer_height, b1.logical_height);
-        assert_eq!(b1.bytes.len(), (b1.buffer_width * b1.buffer_height * 4) as usize);
+        assert_eq!(
+            b1.bytes.len(),
+            (b1.buffer_width * b1.buffer_height * 4) as usize
+        );
 
         // Rounded corner pixel at (0, 0) must stay transparent (alpha == 0).
-        assert_eq!(b1.bytes[3], 0, "top-left corner outside rounded rect should be transparent");
+        assert_eq!(
+            b1.bytes[3], 0,
+            "top-left corner outside rounded rect should be transparent"
+        );
 
         // Center region must contain non-transparent pixels (pill fill + text).
         let cx = (b1.buffer_width / 2) as usize;
         let cy = (b1.buffer_height / 2) as usize;
         let center_alpha = b1.bytes[(cy * b1.buffer_width as usize + cx) * 4 + 3];
-        assert!(center_alpha > 200, "center of pill should be opaque/dense, got alpha={center_alpha}");
+        assert!(
+            center_alpha > 200,
+            "center of pill should be opaque/dense, got alpha={center_alpha}"
+        );
 
         // 1.5x without viewporter must round up to integer scale 2 with exact
         // multiples of buffer_scale so Wayland never raises invalid_size.

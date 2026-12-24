@@ -3,6 +3,8 @@
 active_profile = "i3_neo"
 
 [general]
+# Reveal tab bars and Waybar while this modifier (or combination) is held.
+reveal_modifier = "super"
 physical_keys = true
 physical_layout_index = 0
 focus_follows_mouse = true

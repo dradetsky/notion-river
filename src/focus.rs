@@ -535,8 +535,7 @@ mod tests {
             wm.apply_focus_follows_mouse(&inputs);
 
             assert_eq!(
-                wm.workspaces.workspaces[expected.workspace.0].focused_frame,
-                expected.frame,
+                wm.workspaces.workspaces[expected.workspace.0].focused_frame, expected.frame,
                 "Focus should follow pointer into empty frame"
             );
             assert_eq!(wm.workspaces.focused_workspace, expected.workspace);

@@ -1,10 +1,10 @@
 # notion-river
 
-Notion/Ion3-style static tiling window manager for the River Wayland compositor (0.4.x+).
+Notion/Ion3-style static tiling window manager for the River Wayland compositor (0.4.7+).
 
 ## Project Overview
 
-A window manager process for River 0.4.x that implements "static tiling" from the Notion WM: the screen layout is a persistent wireframe of frames that exist independently of windows. Windows are placed into frames as tabs. Opening/closing windows never changes the layout — only explicit user actions (split/unsplit) do.
+A window manager process for River 0.4.7+ that implements "static tiling" from the Notion WM: the screen layout is a persistent wireframe of frames that exist independently of windows. Windows are placed into frames as tabs. Opening/closing windows never changes the layout — only explicit user actions (split/unsplit) do.
 
 ## Build / Test / Run
 

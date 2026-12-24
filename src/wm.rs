@@ -6,7 +6,7 @@ use wayland_client::{Proxy, QueueHandle};
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
 
 use crate::actions::Action;
-use crate::bindings::{get_profile_bindings, parse_all_bindings, Binding};
+use crate::bindings::{Binding, get_profile_bindings, parse_all_bindings};
 use crate::config::Config;
 use crate::decorations::{DecorationManager, EmptyFrameManager};
 use crate::layout::{FloatRect, FrameId, Rect, WindowRef};
@@ -19,6 +19,7 @@ use crate::protocol::{
     river_window_manager_v1::RiverWindowManagerV1,
     river_window_v1::{Edges, RiverWindowV1},
     river_xkb_binding_v1::RiverXkbBindingV1,
+    river_xkb_bindings_seat_v1::RiverXkbBindingsSeatV1,
     river_xkb_bindings_v1::RiverXkbBindingsV1,
 };
 
@@ -59,14 +60,10 @@ pub struct AppData {
     pub wl_pointer_surface_x: f64,
     pub wm: WindowManager,
     pub monitors: crate::monitors::Monitors,
-    pub output_head_proxies: std::collections::HashMap<
-        u64,
-        crate::protocol::zwlr_output_head_v1::ZwlrOutputHeadV1,
-    >,
-    pub output_mode_proxies: std::collections::HashMap<
-        u64,
-        crate::protocol::zwlr_output_mode_v1::ZwlrOutputModeV1,
-    >,
+    pub output_head_proxies:
+        std::collections::HashMap<u64, crate::protocol::zwlr_output_head_v1::ZwlrOutputHeadV1>,
+    pub output_mode_proxies:
+        std::collections::HashMap<u64, crate::protocol::zwlr_output_mode_v1::ZwlrOutputModeV1>,
 }
 
 impl Default for AppData {
@@ -122,6 +119,12 @@ pub struct WindowManager {
     pub normal_bindings: Vec<Binding>,
     /// Resize mode bindings.
     pub resize_bindings: Vec<Binding>,
+    /// Modifier bitmask that reveals tab bars and the configured status bar.
+    pub reveal_modifier_mask: u32,
+    /// Whether the configured reveal modifier is currently active on any seat.
+    pub reveal_modifier_held: bool,
+    /// Whether the initial status-bar visibility has been synchronized.
+    status_bar_visibility_synced: bool,
     /// Decoration manager for tab bars.
     pub decorations: DecorationManager,
     /// Empty frame indicator manager.
@@ -237,6 +240,8 @@ pub struct Seat {
     pub hovered: Option<RiverWindowV1>,
     pub interacted: Option<RiverWindowV1>,
     pub xkb_bindings: HashMap<ObjectId, XkbBindingEntry>,
+    pub modifier_watch: Option<RiverXkbBindingsSeatV1>,
+    pub active_modifiers: u32,
     pub pointer_bindings: HashMap<ObjectId, PointerBindingEntry>,
     pub pending_action: Action,
     pub op: SeatOp,
@@ -340,6 +345,9 @@ impl WindowManager {
         let (normal_cfgs, resize_cfgs) = get_profile_bindings(&config);
         let physical = config.general.physical_keys;
         let layout_idx = config.general.physical_layout_index;
+        let reveal_modifier_mask =
+            crate::bindings::parse_modifiers_strict(&config.general.reveal_modifier)
+                .unwrap_or_default();
 
         let normal_bindings = parse_all_bindings(&normal_cfgs, physical, layout_idx);
         let resize_bindings = parse_all_bindings(&resize_cfgs, physical, layout_idx);
@@ -369,6 +377,9 @@ impl WindowManager {
             mode: InputMode::Normal,
             normal_bindings,
             resize_bindings,
+            reveal_modifier_mask,
+            reveal_modifier_held: false,
+            status_bar_visibility_synced: false,
             decorations: DecorationManager::new(),
             empty_frames: EmptyFrameManager::new(),
             saved_state,
@@ -421,12 +432,22 @@ impl WindowManager {
         self.remove_closed_outputs();
         self.remove_closed_windows();
         self.remove_closed_seats();
-        if crate::state::restore_output_workspaces(&mut self.workspaces, &self.saved_output_workspaces) {
+        if let Some(visible) = self.refresh_reveal_modifier_state() {
+            crate::status_bar::set_visible(visible);
+        }
+        if crate::state::restore_output_workspaces(
+            &mut self.workspaces,
+            &self.saved_output_workspaces,
+        ) {
             self.saved_output_workspaces.clear();
         }
         self.sync_window_titles();
         self.init_new_windows();
         self.init_new_seats(river_xkb, qh);
+        if !self.status_bar_visibility_synced {
+            crate::status_bar::set_visible(self.reveal_modifier_held);
+            self.status_bar_visibility_synced = true;
+        }
         let t_init = manage_t0.elapsed();
 
         // Check if any keyboard action is pending (before handle_pending_actions consumes it)
@@ -481,7 +502,15 @@ impl WindowManager {
         if manage_elapsed.as_millis() > 100 {
             log::warn!(
                 "SLOW manage cycle: {:?} (init={:?} actions={:?} control={:?} bindings={:?} wm={:?} profile={:?} hook={:?} ipc={:?})",
-                manage_elapsed, t_init, t_actions, t_control, t_bindings, t_wm, t_profile, t_hook, t_ipc
+                manage_elapsed,
+                t_init,
+                t_actions,
+                t_control,
+                t_bindings,
+                t_wm,
+                t_profile,
+                t_hook,
+                t_ipc
             );
         } else {
             log::debug!("manage cycle: {:?}", manage_elapsed);
@@ -594,8 +623,13 @@ impl WindowManager {
                 crate::control::ControlRequest::SwitchWorkspace(name) => {
                     self.switch_workspace_hiding_hidden_windows(&name);
                 }
-                crate::control::ControlRequest::MoveWorkspace { name, output, reply } => {
-                    let result = self.move_workspace_to_output(name.as_deref(), &output, river_outputs);
+                crate::control::ControlRequest::MoveWorkspace {
+                    name,
+                    output,
+                    reply,
+                } => {
+                    let result =
+                        self.move_workspace_to_output(name.as_deref(), &output, river_outputs);
                     let _ = reply.send(result);
                 }
                 crate::control::ControlRequest::Bind {
@@ -842,17 +876,15 @@ impl WindowManager {
                 .and_then(|oid| self.workspaces.output(oid))
                 .map(|o| o.usable_rect())
             {
-                let color =
-                    crate::config::hex_to_argb(&self.config.appearance.resize_highlight);
+                let color = crate::config::hex_to_argb(&self.config.appearance.resize_highlight);
 
                 // Show H boundary highlight (reads current boundary pos from the tree,
                 // which reflects the already-adjusted ratio — no lag)
                 if let Some(ref hp) = h_path
                     && let Some((pos, orient)) = ws.root.boundary_at_path(area, hp, gap)
                 {
-                    self.resize_highlight_h.show(
-                        &orient, pos, &area, color, 4, compositor, wm_proxy, shm, qh,
-                    );
+                    self.resize_highlight_h
+                        .show(&orient, pos, &area, color, 4, compositor, wm_proxy, shm, qh);
                     showed_h = true;
                 }
 
@@ -860,9 +892,8 @@ impl WindowManager {
                 if let Some(ref vp) = v_path
                     && let Some((pos, orient)) = ws.root.boundary_at_path(area, vp, gap)
                 {
-                    self.resize_highlight_v.show(
-                        &orient, pos, &area, color, 4, compositor, wm_proxy, shm, qh,
-                    );
+                    self.resize_highlight_v
+                        .show(&orient, pos, &area, color, 4, compositor, wm_proxy, shm, qh);
                     showed_v = true;
                 }
             }
@@ -990,10 +1021,7 @@ impl WindowManager {
             if !target_set.contains(&frame_id) {
                 continue;
             }
-            let active_win = ws
-                .root
-                .find_frame(frame_id)
-                .and_then(|f| f.active_window());
+            let active_win = ws.root.find_frame(frame_id).and_then(|f| f.active_window());
             // Don't draw a tiled-size badge on top of a fullscreen window.
             if let Some(w) = active_win
                 && self
@@ -1008,15 +1036,16 @@ impl WindowManager {
                 self.app_bindings
                     .fixed_dimensions_for(&w.app_id, &ws.name, fi)
             });
+            let tab_bar_height = self.tab_bar_height();
             let (width, height) =
-                crate::rendering::tiled_window_dimensions(rect, border, fixed);
+                crate::rendering::tiled_window_dimensions(rect, border, fixed, tab_bar_height);
 
             let anchor = if active_win.is_some() {
                 Rect::new(
                     rect.x + border,
-                    rect.y + border + crate::decorations::TAB_BAR_HEIGHT,
+                    rect.y + border + tab_bar_height,
                     (rect.width - border * 2).max(1),
-                    (rect.height - border * 2 - crate::decorations::TAB_BAR_HEIGHT).max(1),
+                    (rect.height - border * 2 - tab_bar_height).max(1),
                 )
             } else {
                 rect
@@ -1166,6 +1195,9 @@ impl WindowManager {
                 for entry in seat.xkb_bindings.values() {
                     entry.proxy.destroy();
                 }
+                if let Some(watch) = &seat.modifier_watch {
+                    watch.destroy();
+                }
                 for entry in seat.pointer_bindings.values() {
                     entry.proxy.destroy();
                 }
@@ -1179,7 +1211,9 @@ impl WindowManager {
 
     fn init_new_windows(&mut self) {
         let had_new_windows = self.windows.iter().any(|window| window.new);
-        let existing_app_ids: Vec<String> = self.windows.iter()
+        let existing_app_ids: Vec<String> = self
+            .windows
+            .iter()
             .filter(|w| !w.new)
             .map(|w| w.app_id.clone())
             .collect();
@@ -1206,7 +1240,11 @@ impl WindowManager {
             {
                 window.floating = true;
                 window.floating_kind = FloatingKind::Notification;
-                log::info!("Auto-floating popup {} (untitled, app '{}' already open)", window.id, window.app_id);
+                log::info!(
+                    "Auto-floating popup {} (untitled, app '{}' already open)",
+                    window.id,
+                    window.app_id
+                );
             }
 
             // Note: when find_target returns AlreadyPlaced, the window is placed
@@ -1216,7 +1254,8 @@ impl WindowManager {
 
             if window.floating {
                 if window.frame_id.is_none() {
-                    let focused_ws = &self.workspaces.workspaces[self.workspaces.focused_workspace.0];
+                    let focused_ws =
+                        &self.workspaces.workspaces[self.workspaces.focused_workspace.0];
                     window.frame_id = Some(focused_ws.focused_frame);
                 }
                 // River requires propose_dimensions() for new windows to render.
@@ -1357,7 +1396,9 @@ impl WindowManager {
         // Restore by identity, not by the compositor's reconnect announcement
         // order. Keep new/unmatched windows after the restored tabs.
         if !self.saved_tabs.is_empty() {
-            let identifiers = self.windows.iter()
+            let identifiers = self
+                .windows
+                .iter()
                 .filter_map(|window| Some((window.id, window.identifier.as_deref()?)))
                 .collect();
             for (frame_id, tabs) in &self.saved_tabs {
@@ -1404,6 +1445,11 @@ impl WindowManager {
                 self.normal_bindings.len(),
                 self.resize_bindings.len()
             );
+            let modifier_watch = river_xkb.get_seat(&seat.proxy, qh, seat.proxy.id());
+            modifier_watch
+                .modifiers_watch(Modifiers::from_bits_truncate(self.reveal_modifier_mask));
+            seat.modifier_watch = Some(modifier_watch);
+
             // Register normal mode bindings
             for binding in &self.normal_bindings {
                 let mods = Modifiers::from_bits_truncate(binding.modifiers);
@@ -1581,9 +1627,10 @@ impl WindowManager {
                     self.focused_floating = None;
                     // Suppress tab switching during move/drop — the move handler
                     // will set focus after placing the window
-                    let has_active_move = self.seats.values().any(|s| {
-                        matches!(s.op, SeatOp::Move { .. }) || s.op_release
-                    });
+                    let has_active_move = self
+                        .seats
+                        .values()
+                        .any(|s| matches!(s.op, SeatOp::Move { .. }) || s.op_release);
                     if !has_active_move {
                         // Find which frame this window is in and make it the active tab
                         for ws in &mut self.workspaces.workspaces {
@@ -1733,6 +1780,37 @@ impl WindowManager {
         }
         self.last_applied_binding_mode = Some(desired);
     }
+
+    /// Update a seat's active modifier mask and report a global reveal-state
+    /// transition, considering all seats.
+    pub(crate) fn update_seat_modifiers(
+        &mut self,
+        seat_id: &ObjectId,
+        modifiers: u32,
+    ) -> Option<bool> {
+        self.seats.get_mut(seat_id)?.active_modifiers = modifiers;
+        self.refresh_reveal_modifier_state()
+    }
+
+    /// Recompute reveal state after seat lifecycle changes.
+    fn refresh_reveal_modifier_state(&mut self) -> Option<bool> {
+        let held = self.seats.values().any(|seat| {
+            seat.active_modifiers & self.reveal_modifier_mask == self.reveal_modifier_mask
+        });
+        if held == self.reveal_modifier_held {
+            return None;
+        }
+        self.reveal_modifier_held = held;
+        Some(held)
+    }
+
+    pub(crate) fn tab_bar_height(&self) -> i32 {
+        if self.reveal_modifier_held {
+            crate::decorations::TAB_BAR_HEIGHT
+        } else {
+            0
+        }
+    }
 }
 
 // ── Type constructors ────────────────────────────────────────────────────
@@ -1747,6 +1825,8 @@ impl Seat {
             hovered: None,
             interacted: None,
             xkb_bindings: HashMap::new(),
+            modifier_watch: None,
+            active_modifiers: 0,
             pointer_bindings: HashMap::new(),
             pending_action: Action::None,
             op: SeatOp::None,
@@ -1847,6 +1927,7 @@ mod tests {
         let mut wm = WindowManager::new(Config::default());
         wm.config.general.gap = 4;
         wm.config.general.border_width = 2;
+        wm.reveal_modifier_held = true;
         wm.workspaces = WorkspaceManager::new(&wm.config.workspaces, 0.5);
         wm.workspaces.outputs.clear();
         let mut out = Output::new(OutputId(1));
@@ -1886,6 +1967,59 @@ mod tests {
         // Default placement (not from a binding): never reveal.
         assert!(!should_reveal_bound_workspace(false, false, false));
         assert!(!should_reveal_bound_workspace(false, false, true));
+    }
+
+    #[test]
+    fn tab_bar_height_and_tiled_dimensions_follow_reveal_state() {
+        let rect = Rect::new(0, 0, 500, 300);
+        let mut wm = WindowManager::new(Config::default());
+        assert_eq!(wm.tab_bar_height(), 0);
+        assert_eq!(
+            crate::rendering::tiled_window_dimensions(rect, 2, None, wm.tab_bar_height()),
+            (496, 296)
+        );
+
+        wm.reveal_modifier_held = true;
+        assert_eq!(wm.tab_bar_height(), TAB_BAR_HEIGHT);
+        assert_eq!(
+            crate::rendering::tiled_window_dimensions(rect, 2, None, wm.tab_bar_height()),
+            (496, 272)
+        );
+    }
+
+    #[test]
+    fn modifier_reveal_state_tracks_the_configured_mask() {
+        let mut wm = WindowManager::new(Config::default());
+        wm.reveal_modifier_mask =
+            crate::bindings::modifiers::CTRL | crate::bindings::modifiers::MOD1;
+        let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let conn = wayland_client::Connection::from_socket(socket).unwrap();
+        let proxy = RiverSeatV1::inert(conn.backend().downgrade());
+        let seat_id = proxy.id();
+        wm.seats.insert(seat_id.clone(), Seat::new(proxy));
+
+        assert_eq!(
+            wm.update_seat_modifiers(&seat_id, crate::bindings::modifiers::CTRL),
+            None
+        );
+        assert_eq!(
+            wm.update_seat_modifiers(
+                &seat_id,
+                crate::bindings::modifiers::CTRL | crate::bindings::modifiers::MOD1
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            wm.update_seat_modifiers(
+                &seat_id,
+                crate::bindings::modifiers::CTRL | crate::bindings::modifiers::MOD1
+            ),
+            None
+        );
+        assert_eq!(
+            wm.update_seat_modifiers(&seat_id, crate::bindings::modifiers::CTRL),
+            Some(false)
+        );
     }
 
     #[test]
@@ -1942,8 +2076,14 @@ mod tests {
         // 1920 wide with gap=4, ratio=0.5 => left=958, right=958.
         // Right split vertically (1080 tall, gap=4, ratio=0.5) => top=538, bottom=538.
         // Client size = frame - 2*border(4) horizontally, frame - 2*border(4) - TAB_BAR_HEIGHT(24) vertically.
-        assert_eq!((targets[0].width, targets[0].height), (958 - 4, 538 - 4 - TAB_BAR_HEIGHT));
-        assert_eq!((targets[1].width, targets[1].height), (958 - 4, 538 - 4 - TAB_BAR_HEIGHT));
+        assert_eq!(
+            (targets[0].width, targets[0].height),
+            (958 - 4, 538 - 4 - TAB_BAR_HEIGHT)
+        );
+        assert_eq!(
+            (targets[1].width, targets[1].height),
+            (958 - 4, 538 - 4 - TAB_BAR_HEIGHT)
+        );
         // Occupied top_right anchors below its tab bar; empty bottom_right anchors to full frame rect.
         assert_eq!(targets[0].anchor.y, 2 + TAB_BAR_HEIGHT);
         assert_eq!(targets[1].anchor.y, 538 + 4);
@@ -2062,14 +2202,18 @@ mod tests {
         );
 
         // After stepping the split in resize mode, both affected frames are shown.
-        let affected = wm.workspaces.workspaces[0]
-            .root
-            .resize_frame_affected(left, Direction::Right, 0.05);
+        let affected =
+            wm.workspaces.workspaces[0]
+                .root
+                .resize_frame_affected(left, Direction::Right, 0.05);
         wm.resize_mode_frames = affected;
         let targets = wm.collect_resize_size_targets();
         let target_ids: Vec<FrameId> = targets.iter().map(|t| t.frame_id).collect();
         assert_eq!(target_ids, vec![left, right]);
         // Right frame shrunk from 0.50 to 0.45 of (1920 - 4) = 1916 => left=1053, right=863.
-        assert_eq!((targets[1].width, targets[1].height), (863 - 4, 1080 - 4 - TAB_BAR_HEIGHT));
+        assert_eq!(
+            (targets[1].width, targets[1].height),
+            (863 - 4, 1080 - 4 - TAB_BAR_HEIGHT)
+        );
     }
 }

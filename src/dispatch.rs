@@ -17,11 +17,11 @@ use crate::protocol::{
     river_output_v1::RiverOutputV1, river_pointer_binding_v1::RiverPointerBindingV1,
     river_seat_v1::RiverSeatV1, river_shell_surface_v1::RiverShellSurfaceV1,
     river_window_manager_v1::RiverWindowManagerV1, river_window_v1::RiverWindowV1,
-    river_xkb_binding_v1::RiverXkbBindingV1, river_xkb_bindings_v1::RiverXkbBindingsV1,
-    zwlr_output_configuration_v1::ZwlrOutputConfigurationV1,
+    river_xkb_binding_v1::RiverXkbBindingV1, river_xkb_bindings_seat_v1::RiverXkbBindingsSeatV1,
+    river_xkb_bindings_v1::RiverXkbBindingsV1,
     zwlr_output_configuration_head_v1::ZwlrOutputConfigurationHeadV1,
-    zwlr_output_head_v1::ZwlrOutputHeadV1, zwlr_output_manager_v1::ZwlrOutputManagerV1,
-    zwlr_output_mode_v1::ZwlrOutputModeV1,
+    zwlr_output_configuration_v1::ZwlrOutputConfigurationV1, zwlr_output_head_v1::ZwlrOutputHeadV1,
+    zwlr_output_manager_v1::ZwlrOutputManagerV1, zwlr_output_mode_v1::ZwlrOutputModeV1,
 };
 
 use crate::wm::{AppData, ManagedWindow, Seat, SeatOp};
@@ -287,17 +287,18 @@ impl AppData {
                 if err == "monitor modes not yet available" {
                     self.monitors
                         .schedule_apply(pending.set_key.clone(), pending.target, now);
-                    log::debug!(
-                        "Deferring apply for set '{}': {err}",
-                        pending.set_key
-                    );
+                    log::debug!("Deferring apply for set '{}': {err}", pending.set_key);
                     return self.monitors.pending_apply.as_ref().map(|p| p.deadline);
                 }
                 let more = self.monitors.note_apply_failure(&pending.set_key, now);
                 log::warn!(
                     "Failed to apply saved profile for set '{}': {err}{}",
                     pending.set_key,
-                    if more { " (will retry)" } else { " (giving up for this session)" }
+                    if more {
+                        " (will retry)"
+                    } else {
+                        " (giving up for this session)"
+                    }
                 );
                 if more {
                     self.monitors
@@ -344,7 +345,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for AppData {
         {
             const WM_MIN_VERSION: u32 = 4;
             const WM_VERSION: u32 = 5;
-            const XKB_MIN_VERSION: u32 = 2;
+            const XKB_MIN_VERSION: u32 = 3;
             const XKB_VERSION: u32 = 3;
             match interface.as_str() {
                 "river_window_manager_v1" => {
@@ -364,7 +365,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for AppData {
                 }
                 "river_xkb_bindings_v1" => {
                     if version < XKB_MIN_VERSION {
-                        log::error!("river_xkb_bindings_v1 v{version}, need >= v{XKB_MIN_VERSION}");
+                        log::error!(
+                            "river_xkb_bindings_v1 v{version}, need >= v{XKB_MIN_VERSION} (River 0.4.7+)"
+                        );
                         std::process::exit(1);
                     }
                     let xkb = registry.bind::<RiverXkbBindingsV1, _, _>(
@@ -643,7 +646,11 @@ mod dialog_tests {
             // The window was rendered as a tiled tab before its dialog
             // metadata arrived. That decoration must not follow it floating.
             let surface = WlSurface::inert(backend.clone());
-            state.wm.decorations.surface_to_window.insert(surface.id().protocol_id(), 2);
+            state
+                .wm
+                .decorations
+                .surface_to_window
+                .insert(surface.id().protocol_id(), 2);
             state.wm.decorations.decorations.insert(
                 2,
                 crate::decorations::WindowDecoration {
@@ -677,7 +684,9 @@ mod dialog_tests {
             assert_eq!(frame.windows.len(), 1);
             assert_eq!(frame.active_window().unwrap().window_id, 1);
 
-            state.wm.apply_window_management(&RiverWindowManagerV1::inert(backend.clone()));
+            state
+                .wm
+                .apply_window_management(&RiverWindowManagerV1::inert(backend.clone()));
             assert_eq!(state.wm.focused_floating, Some(2));
             let window = &state.wm.windows[0];
             assert_eq!((window.float_x, window.float_y), (560, 240));
@@ -730,9 +739,7 @@ impl Dispatch<RiverWindowV1, ()> for AppData {
                     && max_height == min_height;
                 let is_small =
                     max_width > 0 && max_width < 600 && max_height > 0 && max_height < 400;
-                if (is_fixed || is_small)
-                    && !window.floating
-                {
+                if (is_fixed || is_small) && !window.floating {
                     window.floating = true;
                     window.floating_kind = crate::wm::FloatingKind::Dialog;
                     // Remove the tiled tab, but retain frame_id as the floating
@@ -776,7 +783,10 @@ impl Dispatch<RiverWindowV1, ()> for AppData {
                             }
                         }
                     }
-                    log::info!("Window {} is gcr-prompter, forcing floating dialog", window.id);
+                    log::info!(
+                        "Window {} is gcr-prompter, forcing floating dialog",
+                        window.id
+                    );
                 }
             }
             Event::Title { title } => {
@@ -914,20 +924,22 @@ impl Dispatch<RiverOutputV1, ()> for AppData {
             }
             Event::Position { x, y } => {
                 if let Some(output) = state.wm.workspaces.output_mut(oid)
-                    && (output.x != x || output.y != y) {
-                        output.x = x;
-                        output.y = y;
-                        state.wm.workspaces.outputs_changed = true;
-                    }
+                    && (output.x != x || output.y != y)
+                {
+                    output.x = x;
+                    output.y = y;
+                    state.wm.workspaces.outputs_changed = true;
+                }
             }
             Event::Dimensions { width, height } => {
                 log::info!("Output {oid:?} dimensions: {width}x{height}");
                 if let Some(output) = state.wm.workspaces.output_mut(oid)
-                    && (output.width != width || output.height != height) {
-                        output.width = width;
-                        output.height = height;
-                        state.wm.workspaces.outputs_changed = true;
-                    }
+                    && (output.width != width || output.height != height)
+                {
+                    output.width = width;
+                    output.height = height;
+                    state.wm.workspaces.outputs_changed = true;
+                }
                 // Dimensions can be the last piece of metadata to arrive; if so,
                 // this is when reassignment should fire. The maybe_ guard makes
                 // it cheap when the connected set hasn't really changed.
@@ -1024,6 +1036,24 @@ impl Dispatch<RiverXkbBindingV1, ObjectId> for AppData {
     }
 }
 
+impl Dispatch<RiverXkbBindingsSeatV1, ObjectId> for AppData {
+    fn event(
+        state: &mut Self,
+        _proxy: &RiverXkbBindingsSeatV1,
+        event: <RiverXkbBindingsSeatV1 as Proxy>::Event,
+        data: &ObjectId,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        use crate::protocol::river_xkb_bindings_seat_v1::Event;
+        if let Event::ModifiersUpdate { new, .. } = event
+            && let Some(visible) = state.wm.update_seat_modifiers(data, new.bits())
+        {
+            crate::status_bar::set_visible(visible);
+        }
+    }
+}
+
 // ── Pointer Bindings ─────────────────────────────────────────────────────
 
 impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
@@ -1067,20 +1097,20 @@ impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
                         state.wm.decorations.surface_to_window.get(&surface_id)?;
                     let surface_x = state.wl_pointer_surface_x;
                     let border = state.wm.config.general.border_width as i32;
-                    let (frame, rect) =
-                        state.wm.workspaces.workspaces.iter().find_map(|ws| {
-                            let fid = ws.root.find_frame_with_window(decoration_win_id)?;
-                            let frame = ws.root.find_frame(fid)?;
-                            let gap = state.wm.config.general.gap as i32;
-                            let output = ws
-                                .active_output
-                                .and_then(|oid| state.wm.workspaces.output(oid))?;
-                            let area = output.usable_rect();
-                            let layouts = ws.root.calculate_layout(area, gap);
-                            let (_, rect) = layouts.iter().find(|(id, _)| *id == fid)?;
-                            Some((frame, *rect))
-                        })?;
-                    let on_tab_bar = ptr_x >= rect.x
+                    let (frame, rect) = state.wm.workspaces.workspaces.iter().find_map(|ws| {
+                        let fid = ws.root.find_frame_with_window(decoration_win_id)?;
+                        let frame = ws.root.find_frame(fid)?;
+                        let gap = state.wm.config.general.gap as i32;
+                        let output = ws
+                            .active_output
+                            .and_then(|oid| state.wm.workspaces.output(oid))?;
+                        let area = output.usable_rect();
+                        let layouts = ws.root.calculate_layout(area, gap);
+                        let (_, rect) = layouts.iter().find(|(id, _)| *id == fid)?;
+                        Some((frame, *rect))
+                    })?;
+                    let on_tab_bar = state.wm.reveal_modifier_held
+                        && ptr_x >= rect.x
                         && ptr_x < rect.x + rect.width
                         && ptr_y >= rect.y
                         && ptr_y < rect.y + crate::decorations::TAB_BAR_HEIGHT + border;
@@ -1118,10 +1148,7 @@ impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
                                 .into_iter()
                                 .find(|(id, _)| *id == fid)
                                 .map(|(_, r)| {
-                                    (
-                                        r.x + border,
-                                        r.y + border + crate::decorations::TAB_BAR_HEIGHT,
-                                    )
+                                    (r.x + border, r.y + border + state.wm.tab_bar_height())
                                 })
                         });
                         pos.unwrap_or((win.float_x, win.float_y))
@@ -1139,12 +1166,11 @@ impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
                         })
                     } else if !win.floating {
                         // Resize only works on tiled windows (split boundary adjustment)
-                        let loc = state
-                            .wm
-                            .workspaces
-                            .workspaces
-                            .iter()
-                            .find_map(|ws| ws.root.find_frame_with_window(win.id).map(|fid| (ws.id, fid)));
+                        let loc = state.wm.workspaces.workspaces.iter().find_map(|ws| {
+                            ws.root
+                                .find_frame_with_window(win.id)
+                                .map(|fid| (ws.id, fid))
+                        });
                         let (ws_id, frame_id) = match loc {
                             Some((ws_id, fid)) => (ws_id, Some(fid)),
                             None => (state.wm.workspaces.focused_workspace, None),
@@ -1202,7 +1228,11 @@ impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
                             };
                             log::info!(
                                 "Pointer resize start on window {} (h={}, v={}, h_path={:?}, v_path={:?})",
-                                win.id, rh, rv, h_boundary_path, v_boundary_path
+                                win.id,
+                                rh,
+                                rv,
+                                h_boundary_path,
+                                v_boundary_path
                             );
                             let edges = crate::protocol::river_window_v1::Edges::Right
                                 | crate::protocol::river_window_v1::Edges::Bottom;
@@ -1359,10 +1389,11 @@ impl Dispatch<WlOutput, u32> for AppData {
                 log::info!("wl_output global {} geometry transform: {transform}", data);
                 if let Some(&oid) = state.wl_output_map.get(data) {
                     if let Some(output) = state.wm.workspaces.output_mut(oid)
-                        && output.transform != transform {
-                            output.transform = transform;
-                            state.wm.workspaces.outputs_changed = true;
-                        }
+                        && output.transform != transform
+                    {
+                        output.transform = transform;
+                        state.wm.workspaces.outputs_changed = true;
+                    }
                 } else {
                     state.wl_output_transforms.insert(*data, transform);
                 }
@@ -1374,10 +1405,11 @@ impl Dispatch<WlOutput, u32> for AppData {
                 log::info!("wl_output global {} scale: {factor}", data);
                 if let Some(&oid) = state.wl_output_map.get(data) {
                     if let Some(output) = state.wm.workspaces.output_mut(oid)
-                        && output.scale != factor {
-                            output.scale = factor;
-                            state.wm.workspaces.outputs_changed = true;
-                        }
+                        && output.scale != factor
+                    {
+                        output.scale = factor;
+                        state.wm.workspaces.outputs_changed = true;
+                    }
                 } else {
                     state.wl_output_scales.insert(*data, factor);
                 }
@@ -1402,11 +1434,12 @@ impl Dispatch<WlOutput, u32> for AppData {
                 log::info!("wl_output global {} mode: {width}x{height}", data);
                 if let Some(&oid) = state.wl_output_map.get(data) {
                     if let Some(output) = state.wm.workspaces.output_mut(oid)
-                        && (output.physical_width != width || output.physical_height != height) {
-                            output.physical_width = width;
-                            output.physical_height = height;
-                            state.wm.workspaces.outputs_changed = true;
-                        }
+                        && (output.physical_width != width || output.physical_height != height)
+                    {
+                        output.physical_width = width;
+                        output.physical_height = height;
+                        state.wm.workspaces.outputs_changed = true;
+                    }
                 } else {
                     state.wl_output_modes.insert(*data, (width, height));
                 }
@@ -1416,7 +1449,9 @@ impl Dispatch<WlOutput, u32> for AppData {
             }
             Event::Description { description } => {
                 log::info!("wl_output global {} description: {description}", data);
-                state.wl_output_descriptions.insert(*data, description.clone());
+                state
+                    .wl_output_descriptions
+                    .insert(*data, description.clone());
                 if let Some(&oid) = state.wl_output_map.get(data) {
                     if let Some(output) = state.wm.workspaces.output_mut(oid) {
                         output.description = Some(description);
@@ -1803,7 +1838,6 @@ impl Dispatch<ZwlrOutputConfigurationV1, ()> for AppData {
 }
 
 // ── WlSeat ───────────────────────────────────────────────────────────────
-
 
 // ── WlPointer (for focus-follows-mouse on shell surfaces) ────────────────
 

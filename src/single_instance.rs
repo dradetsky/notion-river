@@ -46,10 +46,8 @@ fn acquire_at(path: PathBuf) -> io::Result<AcquireResult> {
 mod tests {
     #[test]
     fn refuses_a_second_instance() {
-        let path = std::env::temp_dir().join(format!(
-            "notion-river-lock-test-{}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("notion-river-lock-test-{}", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let first = match super::acquire_at(path.clone()).unwrap() {
             super::AcquireResult::Acquired(guard) => guard,

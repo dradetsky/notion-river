@@ -165,7 +165,9 @@ impl AppBindings {
             .iter()
             .filter_map(|(pattern, locs)| {
                 let prefix = pattern.strip_suffix('*')?;
-                app_id.starts_with(prefix).then_some((prefix.len(), pattern.as_str(), locs))
+                app_id
+                    .starts_with(prefix)
+                    .then_some((prefix.len(), pattern.as_str(), locs))
             })
             .max_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)))
             .map(|(_, _, locs)| locs)
@@ -173,11 +175,7 @@ impl AppBindings {
 
     /// Result of find_target: either a placement target, the app is already
     /// placed (secondary window), or no valid frame was found.
-    pub fn find_target(
-        &self,
-        app_id: &str,
-        workspaces: &WorkspaceManager,
-    ) -> FindTargetResult {
+    pub fn find_target(&self, app_id: &str, workspaces: &WorkspaceManager) -> FindTargetResult {
         let locations = match self.find_locations(app_id) {
             Some(l) if !l.is_empty() => l,
             _ => return FindTargetResult::NoBinding,

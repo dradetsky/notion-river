@@ -85,7 +85,10 @@ fn workspace_state_key(workspaces: &WorkspaceManager) -> String {
         key.push_str(&format!(
             "{}:{}:{}:{};",
             ws.name,
-            ws.preferred_output.first().map(String::as_str).unwrap_or(""),
+            ws.preferred_output
+                .first()
+                .map(String::as_str)
+                .unwrap_or(""),
             vis,
             u8::from(has_windows)
         ));

@@ -22,6 +22,7 @@ mod protocol;
 mod rendering;
 mod single_instance;
 mod state;
+mod status_bar;
 mod window_actions;
 mod wm;
 mod workspace;
@@ -135,12 +136,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _registry = display.get_registry(&event_queue.handle(), ());
 
     let mut app_data = AppData::default();
+    app_data.wm.reveal_modifier_mask =
+        crate::bindings::parse_modifiers_strict(&app_data.wm.config.general.reveal_modifier)
+            .map_err(|error| {
+                format!(
+                    "Invalid general.reveal_modifier '{}': {error}",
+                    app_data.wm.config.general.reveal_modifier
+                )
+            })?;
 
     // Roundtrip to discover globals.
     event_queue.roundtrip(&mut app_data)?;
 
     if app_data.river_wm.is_none() {
-        log::error!("river_window_manager_v1 global not found. Is River (0.4.x) running?");
+        log::error!("river_window_manager_v1 global not found. Is River 0.4.7+ running?");
         std::process::exit(1);
     }
 
@@ -158,7 +167,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     log::info!("notion-river starting");
     if app_data.river_xkb.is_none() {
-        log::error!("river_xkb_bindings_v1 global not found.");
+        log::error!("river_xkb_bindings_v1 global not found. Is River 0.4.7+ running?");
         std::process::exit(1);
     }
 
@@ -235,8 +244,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
         // Poll both fds
         let mut fds = [
-            libc::pollfd { fd: wayland_fd, events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: control_fd, events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: wayland_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: control_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout_ms) };
 

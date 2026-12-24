@@ -39,6 +39,10 @@ pub struct Config {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
+    /// Modifier flags that reveal tab bars and the status bar while held.
+    /// Uses the same names as keybinding modifiers, e.g. "super".
+    pub reveal_modifier: String,
+
     /// Use physical key positions (layout index 0) instead of logical keysyms.
     /// This makes keybindings work identically across keyboard layouts.
     pub physical_keys: bool,
@@ -365,6 +369,7 @@ impl Default for Config {
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
+            reveal_modifier: "super".to_string(),
             physical_keys: true,
             physical_layout_index: 0,
             focus_follows_mouse: true,
@@ -612,12 +617,14 @@ mod tests {
         let cfg: Config = toml::from_str(example).expect("config.example.toml must parse");
         assert_eq!(cfg.active_profile, "i3_neo");
         // Verify active_profile is at root (not buried under [commands]):
-        let overridden = example.replace("active_profile = \"i3_neo\"", "active_profile = \"notion\"");
+        let overridden =
+            example.replace("active_profile = \"i3_neo\"", "active_profile = \"notion\"");
         let cfg2: Config = toml::from_str(&overridden).unwrap();
         assert_eq!(cfg2.active_profile, "notion");
 
         let example2 = include_str!("../config-examples/notion-river.toml");
-        let _: Config = toml::from_str(example2).expect("config-examples/notion-river.toml must parse");
+        let _: Config =
+            toml::from_str(example2).expect("config-examples/notion-river.toml must parse");
     }
 }
 

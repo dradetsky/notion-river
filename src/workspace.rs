@@ -79,13 +79,12 @@ fn find_matching_output(specifier: &str, outputs: &[Output]) -> Option<OutputId>
         "portrait" => ready.iter().find(|o| o.height > o.width).map(|o| o.id),
         "laptop" => ready
             .iter()
-            .find(|o| {
-                o.name
-                    .as_ref()
-                    .is_some_and(|n| n.starts_with("eDP"))
-            })
+            .find(|o| o.name.as_ref().is_some_and(|n| n.starts_with("eDP")))
             .map(|o| o.id),
-        s if s.contains(',') && s.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '-') => {
+        s if s.contains(',')
+            && s.chars()
+                .all(|c| c.is_ascii_digit() || c == ',' || c == '-') =>
+        {
             // Position match "X,Y"
             let parts: Vec<&str> = s.split(',').collect();
             if parts.len() == 2
@@ -129,7 +128,7 @@ pub(crate) fn find_preferred_output_ranked(
 
 #[cfg(test)]
 mod tests {
-    use super::{find_preferred_output, Output, OutputId, WorkspaceManager};
+    use super::{Output, OutputId, WorkspaceManager, find_preferred_output};
     use crate::config::{OutputSpec, WorkspaceConfig};
 
     fn output(id: u64, x: i32, y: i32, width: i32, height: i32) -> Output {
@@ -237,8 +236,11 @@ mod tests {
     #[test]
     fn live_move_only_replaces_destination_without_changing_defaults() {
         let mut wm = live_move_setup();
-        let preferences: Vec<_> = wm.workspaces.iter()
-            .map(|w| w.preferred_output.clone()).collect();
+        let preferences: Vec<_> = wm
+            .workspaces
+            .iter()
+            .map(|w| w.preferred_output.clone())
+            .collect();
         let frames = wm.workspace_by_name("term").unwrap().root.all_frame_ids();
 
         wm.move_workspace_to_output(Some("term"), "laptop").unwrap();
@@ -246,22 +248,41 @@ mod tests {
         assert_eq!(workspace_for(&wm, OutputId(10)), Some("term"));
         assert_eq!(workspace_for(&wm, OutputId(20)), Some("main"));
         assert_eq!(workspace_for(&wm, OutputId(30)), Some("social"));
-        assert!(wm.workspace_by_name("work").unwrap().active_output.is_none());
+        assert!(
+            wm.workspace_by_name("work")
+                .unwrap()
+                .active_output
+                .is_none()
+        );
         assert_eq!(wm.focused_workspace().name, "term");
-        assert_eq!(wm.workspaces.iter().map(|w| w.preferred_output.clone())
-            .collect::<Vec<_>>(), preferences);
-        assert_eq!(wm.workspace_by_name("term").unwrap().root.all_frame_ids(), frames);
+        assert_eq!(
+            wm.workspaces
+                .iter()
+                .map(|w| w.preferred_output.clone())
+                .collect::<Vec<_>>(),
+            preferences
+        );
+        assert_eq!(
+            wm.workspace_by_name("term").unwrap().root.all_frame_ids(),
+            frames
+        );
     }
 
     #[test]
     fn moving_visible_workspace_does_not_swap_or_fill_vacated_output() {
         let mut wm = live_move_setup();
-        wm.move_workspace_to_output(Some("social"), "eDP-1").unwrap();
+        wm.move_workspace_to_output(Some("social"), "eDP-1")
+            .unwrap();
         assert_eq!(workspace_for(&wm, OutputId(10)), Some("social"));
         assert_eq!(workspace_for(&wm, OutputId(20)), Some("main"));
         assert_eq!(workspace_for(&wm, OutputId(30)), None);
         assert!(!wm.output_workspace.contains_key(&OutputId(30)));
-        assert!(wm.workspace_by_name("work").unwrap().active_output.is_none());
+        assert!(
+            wm.workspace_by_name("work")
+                .unwrap()
+                .active_output
+                .is_none()
+        );
     }
 
     #[test]
@@ -295,7 +316,10 @@ mod tests {
         let mut wm = live_move_setup();
         let assignments = wm.output_workspace.clone();
         let focus = wm.focused_workspace;
-        assert!(wm.move_workspace_to_output(Some("missing"), "laptop").is_err());
+        assert!(
+            wm.move_workspace_to_output(Some("missing"), "laptop")
+                .is_err()
+        );
         assert!(wm.move_workspace_to_output(Some("term"), "DP-404").is_err());
         wm.output_mut(OutputId(10)).unwrap().removed = true;
         assert!(wm.move_workspace_to_output(Some("term"), "laptop").is_err());
@@ -334,11 +358,12 @@ mod tests {
         assert_eq!(workspace_for(&wm, OutputId(10)), Some("work"));
         assert_eq!(workspace_for(&wm, OutputId(20)), Some("main"));
         // The portrait workspace is invisible but still exists.
-        assert!(wm
-            .workspaces
-            .iter()
-            .find(|w| w.name == "social")
-            .is_some_and(|w| w.active_output.is_none()));
+        assert!(
+            wm.workspaces
+                .iter()
+                .find(|w| w.name == "social")
+                .is_some_and(|w| w.active_output.is_none())
+        );
     }
 
     #[test]
@@ -385,8 +410,10 @@ mod tests {
         // User manually moves a workspace.
         wm.workspaces[0].active_output = Some(OutputId(20)); // pretend swap
         wm.workspaces[1].active_output = Some(OutputId(10));
-        wm.output_workspace.insert(OutputId(20), super::WorkspaceId(0));
-        wm.output_workspace.insert(OutputId(10), super::WorkspaceId(1));
+        wm.output_workspace
+            .insert(OutputId(20), super::WorkspaceId(0));
+        wm.output_workspace
+            .insert(OutputId(10), super::WorkspaceId(1));
 
         // Same set of monitors -> no reassignment, manual layout preserved.
         wm.maybe_reassign_outputs();
@@ -466,7 +493,12 @@ mod tests {
     fn switch_workspace_without_outputs_does_not_fabricate_output_zero() {
         let mut wm = three_workspace_setup();
         wm.switch_workspace("social");
-        assert!(wm.workspace_by_name("social").unwrap().active_output.is_none());
+        assert!(
+            wm.workspace_by_name("social")
+                .unwrap()
+                .active_output
+                .is_none()
+        );
         assert!(!wm.output_workspace.contains_key(&OutputId(0)));
     }
 
@@ -565,7 +597,8 @@ impl Output {
     /// Compute the actual fractional scale from physical vs logical dimensions.
     /// Falls back to the integer wl_output.scale if physical dims aren't known.
     pub fn fractional_scale(&self) -> f64 {
-        if self.width > 0 && self.height > 0 && self.physical_width > 0 && self.physical_height > 0 {
+        if self.width > 0 && self.height > 0 && self.physical_width > 0 && self.physical_height > 0
+        {
             let (physical_width, _physical_height) = match self.transform {
                 // Rotated outputs swap their logical axes relative to the
                 // physical mode dimensions reported by wl_output.mode.
@@ -724,10 +757,7 @@ impl WorkspaceManager {
         let non_removed: Vec<&Output> = self.outputs.iter().filter(|o| !o.removed).collect();
         !non_removed.is_empty()
             && non_removed.iter().all(|o| {
-                o.width > 0
-                    && o.height > 0
-                    && o.physical_width > 0
-                    && o.physical_height > 0
+                o.width > 0 && o.height > 0 && o.physical_width > 0 && o.physical_height > 0
             })
     }
 
@@ -792,13 +822,15 @@ impl WorkspaceManager {
     /// actually changed (see `connected_monitor_keys_changed`).
     pub fn reassign_outputs(&mut self) {
         let connected_keys = self.connected_monitor_keys();
-        let live_moves: Vec<_> = self.workspaces.iter()
+        let live_moves: Vec<_> = self
+            .workspaces
+            .iter()
             .filter(|ws| !ws.auto_created)
             .filter_map(|ws| {
                 let output = ws.active_output?;
-                (self.moved_outputs.get(&ws.id) == Some(&output))
-                    .then_some((ws.id, output))
-            }).collect();
+                (self.moved_outputs.get(&ws.id) == Some(&output)).then_some((ws.id, output))
+            })
+            .collect();
 
         // Wipe assignments so this function is idempotent and prior partial
         // assignments don't leak into the result.
@@ -836,8 +868,7 @@ impl WorkspaceManager {
             .collect();
         output_ids.sort_by_key(|o| o.0);
 
-        let mut placed: std::collections::HashSet<WorkspaceId> =
-            std::collections::HashSet::new();
+        let mut placed: std::collections::HashSet<WorkspaceId> = std::collections::HashSet::new();
 
         // An unrelated hotplug must not undo a live move on a surviving output.
         for (ws_id, oid) in live_moves {
@@ -873,7 +904,9 @@ impl WorkspaceManager {
                 log::info!(
                     "Assigned workspace '{}' to output {} (from preferred_output)",
                     self.workspaces[ws_id.0].name,
-                    self.output(oid).and_then(output_geometry_key).unwrap_or_default(),
+                    self.output(oid)
+                        .and_then(output_geometry_key)
+                        .unwrap_or_default(),
                 );
             }
         }
@@ -894,7 +927,9 @@ impl WorkspaceManager {
                 log::info!(
                     "Assigned workspace '{}' to output {} (fallback)",
                     self.workspaces[ws_id.0].name,
-                    self.output(oid).and_then(output_geometry_key).unwrap_or_default(),
+                    self.output(oid)
+                        .and_then(output_geometry_key)
+                        .unwrap_or_default(),
                 );
             }
         }
@@ -997,7 +1032,10 @@ impl WorkspaceManager {
                 .is_some_and(|o| !o.removed && o.width > 0 && o.height > 0)
         });
         let preferred_output = moved_output.or_else(|| {
-            find_preferred_output(&self.workspaces[target_ws.0].preferred_output, &self.outputs)
+            find_preferred_output(
+                &self.workspaces[target_ws.0].preferred_output,
+                &self.outputs,
+            )
         });
 
         let Some(target_output) = preferred_output
@@ -1037,7 +1075,9 @@ impl WorkspaceManager {
         specifier: &str,
     ) -> Result<(), String> {
         let target_ws = match name {
-            Some(name) => self.workspaces.iter()
+            Some(name) => self
+                .workspaces
+                .iter()
                 .find(|ws| ws.name == name)
                 .map(|ws| ws.id)
                 .ok_or_else(|| format!("unknown workspace: {name}"))?,

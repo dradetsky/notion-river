@@ -46,6 +46,7 @@ The result: a predictable, stable workspace that doesn't rearrange itself.
 ### Tiling
 - **Static split tree** — manual horizontal/vertical splits with adjustable ratios
 - **Tabbed frames** — multiple windows per frame; click the tab bar or use the profile's tab bindings to switch
+- **Modifier-revealed UI** — tab bars stay hidden until the configured modifier is held; Waybar can use the same reveal behavior
 - **Empty frame indicators** — visible wireframe cells waiting for windows
 - **Cross-monitor focus & move** — seamless window movement between outputs with edge-position matching
 - **Resize mode** — `Super+R` enters resize mode with absolute direction semantics
@@ -71,9 +72,11 @@ The result: a predictable, stable workspace that doesn't rearrange itself.
 - **Visual indicator** — bound frames show `⊙` in the tab bar
 
 ### Waybar Integration
+
 - **Event-driven** — zero-polling workspace modules via IPC subscriptions
 - **Per-workspace click** — click a workspace name to switch to it
 - **Configurable appearance** — decoration colors from `config.toml`
+- **Modifier reveal** — configure Waybar to start hidden and respond to notion-river's show/hide signals
 
 ### Pointer
 - **Drag & drop** — `Super+LMB` moves windows between frames with visual split preview
@@ -100,7 +103,7 @@ The result: a predictable, stable workspace that doesn't rearrange itself.
 
 ### Requirements
 
-- [River](https://codeberg.org/river/river) 0.4.x+ (uses `river-window-management-v1` protocol)
+- [River](https://codeberg.org/river/river) 0.4.7+ (requires `river-window-management-v1` and XKB bindings v3)
 - Rust 1.85+ (Edition 2024)
 - `waybar` for status bar
 - `foot` or another Wayland terminal
@@ -230,6 +233,7 @@ fighting over the same protocol breaks layout persistence.
 active_profile = "notion"
 
 [general]
+reveal_modifier = "super"
 physical_keys = true
 focus_follows_mouse = true
 cursor_follows_focus = true
@@ -401,6 +405,29 @@ Instead of polling, waybar modules use `subscribe-workspace` for zero-overhead u
     "on-click": "notion-ctl switch-workspace main"
 }
 ```
+
+### Modifier-revealed tab bars and Waybar
+
+Tab bars are hidden by default and shown while the configured modifier is held.
+Set `general.reveal_modifier` to a modifier name or
+combination such as `"super"`, `"shift"`, or `"ctrl+alt"`. Tab bars then use
+the full frame height while hidden and reserve their normal height while shown.
+
+For Waybar to follow this behavior, use the shipped
+`config-examples/waybar/config.jsonc` (or add these top-level settings to your
+existing Waybar config):
+
+```jsonc
+"start_hidden": true,
+"on-sigusr1": "show",
+"on-sigusr2": "hide"
+```
+
+The window manager sends Waybar's SIGUSR1/SIGUSR2 visibility controls when
+the modifier state changes. The show/hide actions also hide all modules and
+indicators attached to the Waybar surface. Other bars need their own adapter;
+River does not expose a generic request for hiding another client's
+layer-shell surface.
 
 ## Configuration
 

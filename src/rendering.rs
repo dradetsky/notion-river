@@ -1,11 +1,10 @@
 //! Layout application and rendering: window management (dimensions, focus,
 //! visibility) and position/border/decoration drawing.
 
+use std::collections::HashSet;
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
 use wayland_client::{Proxy, QueueHandle};
-use std::collections::HashSet;
 
-use crate::decorations::TAB_BAR_HEIGHT;
 use crate::layout::{FrameId, Rect};
 use crate::protocol::river_window_manager_v1::RiverWindowManagerV1;
 use crate::protocol::river_window_v1::Edges;
@@ -19,6 +18,7 @@ pub(crate) fn tiled_window_dimensions(
     rect: Rect,
     border: i32,
     fixed: Option<(i32, i32)>,
+    tab_bar_height: i32,
 ) -> (i32, i32) {
     if let Some((fw, fh)) = fixed {
         (fw, fh)
@@ -26,7 +26,7 @@ pub(crate) fn tiled_window_dimensions(
         let bw = border * 2;
         (
             (rect.width - bw).max(0),
-            (rect.height - bw - TAB_BAR_HEIGHT).max(0),
+            (rect.height - bw - tab_bar_height).max(0),
         )
     }
 }
@@ -35,6 +35,7 @@ impl WindowManager {
     pub(crate) fn apply_window_management(&mut self, _wm_proxy: &RiverWindowManagerV1) {
         let gap = self.config.general.gap as i32;
         let border = self.config.general.border_width;
+        let tab_bar_h = self.tab_bar_height();
 
         // For each visible workspace, calculate layout and apply dimensions
         for ws in &self.workspaces.workspaces {
@@ -57,22 +58,21 @@ impl WindowManager {
                             .iter()
                             .position(|id| *id == *frame_id);
                         let fixed = frame_idx.and_then(|fi| {
-                            self.app_bindings.fixed_dimensions_for(
-                                &active_win.app_id,
-                                &ws.name,
-                                fi,
-                            )
+                            self.app_bindings
+                                .fixed_dimensions_for(&active_win.app_id, &ws.name, fi)
                         });
-                        let (pw, ph) = tiled_window_dimensions(*rect, border as i32, fixed);
+                        let (pw, ph) =
+                            tiled_window_dimensions(*rect, border as i32, fixed, tab_bar_h);
                         // Only propose dimensions when they actually changed —
                         // avoids triggering client-side resize popups on every
                         // render cycle (e.g. contour's size_indicator_on_resize).
                         if let Some(win) = self.windows.iter_mut().find(|w| w.id == wid)
-                            && (pw != win.last_proposed_width || ph != win.last_proposed_height) {
-                                win.proxy.propose_dimensions(pw, ph);
-                                win.last_proposed_width = pw;
-                                win.last_proposed_height = ph;
-                            }
+                            && (pw != win.last_proposed_width || ph != win.last_proposed_height)
+                        {
+                            win.proxy.propose_dimensions(pw, ph);
+                            win.last_proposed_width = pw;
+                            win.last_proposed_height = ph;
+                        }
                     }
                     // Hide non-active tabs
                     for (i, win_ref) in frame.windows.iter().enumerate() {
@@ -222,7 +222,9 @@ impl WindowManager {
         // A window may have acquired a tab bar before late dialog metadata
         // converted it to floating. Decorations are attached to the client,
         // so leaving one alive makes the old full-width bar follow the dialog.
-        let tiled_ids: Vec<u64> = self.windows.iter()
+        let tiled_ids: Vec<u64> = self
+            .windows
+            .iter()
             .filter(|win| !win.floating && !win.closed)
             .map(|win| win.id)
             .collect();
@@ -230,7 +232,7 @@ impl WindowManager {
 
         let gap = self.config.general.gap as i32;
         let border = self.config.general.border_width as i32;
-        let tab_bar_h = TAB_BAR_HEIGHT;
+        let tab_bar_h = self.tab_bar_height();
         let active_color = parse_hex_color(&self.config.appearance.active_border);
         let inactive_color = parse_hex_color(&self.config.appearance.inactive_border);
 
@@ -364,8 +366,11 @@ impl WindowManager {
         }
 
         // Draw tab bars and empty frame indicators
+        if !self.reveal_modifier_held {
+            self.decorations.cleanup(&[]);
+        }
         if let (Some(shm), Some(compositor)) = (shm, compositor) {
-            for cmd in &draw_cmds {
+            for cmd in draw_cmds.iter().filter(|_| self.reveal_modifier_held) {
                 let frame = self
                     .workspaces
                     .workspaces
@@ -373,32 +378,29 @@ impl WindowManager {
                     .find_map(|ws| ws.root.find_frame(cmd.frame_id));
 
                 if let Some(frame) = frame {
-                    let frame_location = self
-                        .workspaces
-                        .workspaces
-                        .iter()
-                        .find_map(|ws| {
-                            let ids = ws.root.all_frame_ids();
-                            ids.iter()
-                                .position(|id| *id == cmd.frame_id)
-                                .map(|fi| (ws.name.as_str(), fi))
-                        });
+                    let frame_location = self.workspaces.workspaces.iter().find_map(|ws| {
+                        let ids = ws.root.all_frame_ids();
+                        ids.iter()
+                            .position(|id| *id == cmd.frame_id)
+                            .map(|fi| (ws.name.as_str(), fi))
+                    });
 
-                    let bound_tabs: Vec<bool> = if let Some((workspace_name, frame_index)) = frame_location {
-                        frame
-                            .windows
-                            .iter()
-                            .map(|win_ref| {
-                                self.app_bindings.is_app_bound_at(
-                                    &win_ref.app_id,
-                                    workspace_name,
-                                    frame_index,
-                                )
-                            })
-                            .collect()
-                    } else {
-                        vec![false; frame.windows.len()]
-                    };
+                    let bound_tabs: Vec<bool> =
+                        if let Some((workspace_name, frame_index)) = frame_location {
+                            frame
+                                .windows
+                                .iter()
+                                .map(|win_ref| {
+                                    self.app_bindings.is_app_bound_at(
+                                        &win_ref.app_id,
+                                        workspace_name,
+                                        frame_index,
+                                    )
+                                })
+                                .collect()
+                        } else {
+                            vec![false; frame.windows.len()]
+                        };
 
                     // Compute hovered tab index if pointer is on this decoration.
                     // surface_x is in surface-local coords (unscaled).

@@ -235,10 +235,7 @@ fn handle_client(
     let cmd = parts.next().unwrap_or("");
 
     // Handle subscribe commands: keep connection open for streaming.
-    if cmd == "subscribe-workspaces"
-        || cmd == "subscribe-workspace"
-        || cmd == "subscribe-output"
-    {
+    if cmd == "subscribe-workspaces" || cmd == "subscribe-workspace" || cmd == "subscribe-output" {
         let mut stream = stream;
         let _ = stream.set_read_timeout(None);
 
@@ -251,10 +248,7 @@ fn handle_client(
             // Send initial state for this output's workspaces.
             let snap = snapshot.lock().expect("control snapshot poisoned").clone();
             let initial = output_ws_json_from_snapshot(&snap, &output_name);
-            if stream
-                .write_all(format!("{initial}\n").as_bytes())
-                .is_err()
-            {
+            if stream.write_all(format!("{initial}\n").as_bytes()).is_err() {
                 return false;
             }
             crate::ipc::SubscriptionKind::Output(output_name)
@@ -356,10 +350,9 @@ fn handle_client(
                 let _ = stream.write_all(b"ERR missing identifier\n");
                 return false;
             };
-            pending
-                .lock()
-                .expect("control pending poisoned")
-                .push(ControlRequest::FocusWindowByIdentifier(identifier.to_string()));
+            pending.lock().expect("control pending poisoned").push(
+                ControlRequest::FocusWindowByIdentifier(identifier.to_string()),
+            );
             let _ = stream.write_all(b"OK\n");
             true
         }
@@ -384,7 +377,9 @@ fn handle_client(
             };
             let name = (!names.is_empty()).then(|| names.join(" "));
             let (reply, response) = std::sync::mpsc::channel();
-            pending.lock().expect("control pending poisoned")
+            pending
+                .lock()
+                .expect("control pending poisoned")
                 .push(ControlRequest::MoveWorkspace {
                     name,
                     output: (*output).to_owned(),
@@ -514,7 +509,8 @@ fn handle_client(
             // Usage: set-log-level <level>
             // Levels: error, warn, info, debug, trace
             let Some(level_str) = parts.next() else {
-                let _ = stream.write_all(b"ERR usage: set-log-level <error|warn|info|debug|trace>\n");
+                let _ =
+                    stream.write_all(b"ERR usage: set-log-level <error|warn|info|debug|trace>\n");
                 return false;
             };
             match level_str.to_lowercase().as_str() {
@@ -524,7 +520,8 @@ fn handle_client(
                 "debug" => log::set_max_level(log::LevelFilter::Debug),
                 "trace" => log::set_max_level(log::LevelFilter::Trace),
                 _ => {
-                    let _ = stream.write_all(b"ERR unknown level, use: error|warn|info|debug|trace\n");
+                    let _ =
+                        stream.write_all(b"ERR unknown level, use: error|warn|info|debug|trace\n");
                     return false;
                 }
             }
@@ -568,11 +565,7 @@ fn output_ws_json_from_snapshot(snap: &Snapshot, output_name: &str) -> String {
     let default_colors: &[&str] = &["#cba6f7", "#94e2d5", "#e5cfa6", "#d68ba8"];
     let mut output_names: Vec<String> = Vec::new();
     for ws in &snap.workspaces {
-        let name = ws
-            .preferred_output
-            .as_deref()
-            .unwrap_or("none")
-            .to_string();
+        let name = ws.preferred_output.as_deref().unwrap_or("none").to_string();
         if !output_names.contains(&name) {
             output_names.push(name);
         }
@@ -695,10 +688,7 @@ pub fn build_snapshot(wm: &crate::wm::WindowManager) -> Snapshot {
             .map(|o| o.usable_rect());
         let frame_rects: std::collections::HashMap<crate::layout::FrameId, crate::layout::Rect> =
             if let Some(area) = area {
-                ws.root
-                    .calculate_layout(area, gap)
-                    .into_iter()
-                    .collect()
+                ws.root.calculate_layout(area, gap).into_iter().collect()
             } else {
                 std::collections::HashMap::new()
             };
@@ -794,9 +784,15 @@ mod tests {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::fs::MetadataExt;
 
-    fn move_request(command: &str, expected_name: Option<&str>, result: Result<(), String>) -> String {
+    fn move_request(
+        command: &str,
+        expected_name: Option<&str>,
+        result: Result<(), String>,
+    ) -> String {
         let (mut client, server) = UnixStream::pair().unwrap();
-        client.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
         let mut fds = [0; 2];
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
         let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
@@ -804,18 +800,35 @@ mod tests {
         let pending = Arc::new(Mutex::new(Vec::new()));
         let queued = Arc::clone(&pending);
         let handler = std::thread::spawn(move || {
-            handle_client(server, &queued, &Arc::new(Mutex::new(Snapshot::default())),
-                &Arc::new(Mutex::new(Vec::new())), write.as_raw_fd());
+            handle_client(
+                server,
+                &queued,
+                &Arc::new(Mutex::new(Snapshot::default())),
+                &Arc::new(Mutex::new(Vec::new())),
+                write.as_raw_fd(),
+            );
         });
         client.write_all(format!("{command}\n").as_bytes()).unwrap();
         let mut notify = [0];
         // The handler must wake the main loop *before* waiting for its reply.
-        let mut poll = libc::pollfd { fd: read.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let mut poll = libc::pollfd {
+            fd: read.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         assert_eq!(unsafe { libc::poll(&mut poll, 1, 1000) }, 1);
-        assert_eq!(unsafe { libc::read(read.as_raw_fd(), notify.as_mut_ptr() as _, 1) }, 1);
+        assert_eq!(
+            unsafe { libc::read(read.as_raw_fd(), notify.as_mut_ptr() as _, 1) },
+            1
+        );
         let requests = std::mem::take(&mut *pending.lock().unwrap());
         assert_eq!(requests.len(), 1);
-        let ControlRequest::MoveWorkspace { name, output, reply } = &requests[0] else {
+        let ControlRequest::MoveWorkspace {
+            name,
+            output,
+            reply,
+        } = &requests[0]
+        else {
             panic!("expected a workspace move");
         };
         assert_eq!(name.as_deref(), expected_name);
@@ -829,11 +842,19 @@ mod tests {
 
     #[test]
     fn move_ipc_wakes_main_loop_and_waits_for_result() {
-        assert_eq!(move_request("move-workspace term laptop", Some("term"), Ok(())), "OK\n");
+        assert_eq!(
+            move_request("move-workspace term laptop", Some("term"), Ok(())),
+            "OK\n"
+        );
         assert_eq!(move_request("move-workspace laptop", None, Ok(())), "OK\n");
-        assert_eq!(move_request("move-workspace terminal tools laptop", Some("terminal tools"),
-            Err("no connected output matches: laptop".into())),
-            "ERR no connected output matches: laptop\n");
+        assert_eq!(
+            move_request(
+                "move-workspace terminal tools laptop",
+                Some("terminal tools"),
+                Err("no connected output matches: laptop".into())
+            ),
+            "ERR no connected output matches: laptop\n"
+        );
     }
 
     #[test]
