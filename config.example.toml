@@ -1,8 +1,20 @@
 # notion-river configuration
 # Place this at ~/.config/notion-river/config.toml
 
-# Choose keybinding profile: "i3_neo" or "notion" (must stay at root, before any [section])
+[bindings]
+# Choose keybinding profile: "i3_neo" or "notion"
 active_profile = "i3_neo"
+
+# Modifiers behind the "leader" / "secondary_leader" placeholders. The built-in
+# profiles use leader for every primary binding (and Leader+drag to move/resize
+# with the mouse); i3_neo uses secondary_leader for its second workspace bank.
+# Any modifier or "+" combination works, e.g. "alt" or "ctrl+alt" in a nested
+# session where the outer WM owns Super. Avoid "shift" in a leader (it merges
+# Leader+key with Leader+Shift+key); notion-river warns about any bindings the
+# leaders make indistinguishable. Takes effect when notion-river restarts
+# (reload_config does not re-register bindings).
+# leader = "super"
+# secondary_leader = "alt"
 
 [general]
 # Reveal tab bars and Waybar while this modifier (or combination) is held.
@@ -117,30 +129,36 @@ floating = true
 
 # ── Extra Keybindings ────────────────────────────────────────────────────
 # Added on top of the active profile (built-in or custom). An entry with the
-# same modifiers and key replaces the profile's binding.
+# same modifiers and key replaces the profile's binding. Modifiers may use the
+# "leader" / "secondary_leader" placeholders.
 #
 # [[extra_bindings]]
 # modifiers = "ctrl"
 # key = "F11"
 # action = "spawn"
 # args = ["dictate", "toggle"]
+#
+# [[extra_bindings]]
+# modifiers = "leader"
+# key = "x"
+# action = "unsplit"
 
 # ── Custom Keybinding Profile ────────────────────────────────────────────
 # Uncomment and modify to define your own keybinding profile.
-# Set active_profile = "custom" above to use it.
+# Set active_profile = "custom" under [bindings] above to use it.
 #
 # [profiles.custom]
 # [[profiles.custom.bindings]]
-# modifiers = "super"
+# modifiers = "leader"
 # key = "Return"
 # action = "spawn_terminal"
 #
 # [[profiles.custom.bindings]]
-# modifiers = "super"
+# modifiers = "leader"
 # key = "c"
 # action = "close"
 #
 # [[profiles.custom.bindings]]
-# modifiers = "super+shift"
+# modifiers = "leader+shift"
 # key = "t"
 # action = "toggle_floating_split"

@@ -108,7 +108,7 @@ The result: a predictable, stable workspace that doesn't rearrange itself.
 - `waybar` for status bar
 - `foot` or another Wayland terminal
 - `rofi` for the unified window/app launcher
-- `wdisplays` (optional) for one-shot interactive monitor layout edits — notion-river itself owns and remembers the layout via `wlr-output-management-unstable-v1`. Do **not** run kanshi or another wlr-output-management client alongside notion-river.
+- [wdisplays-rs](https://github.com/Marenz/wdisplays-rs) (optional, our Rust port of `wdisplays`; plain `wdisplays` works too) for interactive monitor layout edits — notion-river itself owns and remembers the layout via `wlr-output-management-unstable-v1`. Do **not** run kanshi or another wlr-output-management client alongside notion-river.
 
 ### Install
 
@@ -219,10 +219,19 @@ Behaviour:
 
 - At startup or after reconnecting monitors, a saved profile is restored once
   the outputs settle. With no saved profile, the current layout is left alone.
-- Live changes from `wdisplays` or another output-management client are kept
-  for the session. Run `notion-ctl save-monitors` to use them on reconnect.
+- Live changes from `wdisplays-rs`, `wdisplays` or another output-management
+  client are kept for the session. Run `notion-ctl save-monitors` to use them
+  on reconnect.
 - Suspend/resume preserves layout — the EDID set doesn't change, so no apply
   is triggered.
+
+For interactive edits use [wdisplays-rs](https://github.com/Marenz/wdisplays-rs),
+our Rust/GTK port of wdisplays: drag live monitor previews, try a scale or
+rotation, and keep it only if it looks right (changes revert after a 15-second
+trial unless confirmed). Packages install it as `wdisplays-rs`, alongside
+upstream `wdisplays`. Being a one-shot editor rather than a daemon, it doesn't
+fight notion-river: notion-river keeps its edits for the session, and
+`notion-ctl save-monitors` makes them the saved profile.
 
 Do not run kanshi or another wlr-output-management client; two clients
 fighting over the same protocol breaks layout persistence.
@@ -230,6 +239,7 @@ fighting over the same protocol breaks layout persistence.
 2. **WM config** at `~/.config/notion-river/config.toml`:
 
 ```toml
+[bindings]
 active_profile = "notion"
 
 [general]
@@ -287,6 +297,39 @@ args = ["dictate", "toggle"]
 ```
 
 An entry with the same modifiers and key replaces the profile's binding.
+
+### Leader keys
+
+The built-in profiles don't hardcode `Super` and `Alt`: they bind against two
+placeholders, configured under `[bindings]` (anywhere in `config.toml`):
+
+```toml
+[bindings]
+active_profile = "notion"   # default "i3_neo"
+leader = "alt"              # default "super"
+secondary_leader = "super"  # default "alt"
+```
+
+*(Existing configs with `active_profile`, `leader`, or `secondary_leader` at
+the top level before the first `[section]` still work as a fallback. The old
+pitfall remains for that style: TOML assigns a bare key to the table above it,
+so a top-level key written after e.g. `[general]` becomes part of `[general]`
+and is ignored without a warning. Moving the keys into `[bindings]` avoids
+this.)*
+
+`leader` is the primary modifier of every built-in binding and of the
+`Super+drag` mouse bindings; `secondary_leader` is the `Alt` bank of the
+`i3_neo` profile. Either may be a combination such as `"ctrl+alt"`, which is
+handy in a nested session where the outer WM already owns `Super`. Only
+modifiers River can bind are accepted (`super`, `alt`, `ctrl`, `shift`, `mod3`,
+`mod5`); an invalid value falls back to the default. If the chosen leaders make
+two bindings indistinguishable, a warning names them: e.g. the same modifier for
+both leaders under `i3_neo`, or a leader containing `shift`, which merges each
+`Leader+key` with its `Leader+Shift+key` counterpart. The placeholders also work in `extra_bindings` and custom profiles
+(`modifiers = "leader+shift"`). Changes take effect when notion-river restarts.
+
+The tables below show the defaults: read `Super` as the leader and `Alt` as the
+secondary leader.
 
 ### `notion` profile (Vim-style)
 

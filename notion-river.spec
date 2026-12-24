@@ -18,7 +18,7 @@ BuildRequires:  pkgconfig(xkbcommon)
 BuildRequires:  pkgconfig(freetype2)
 BuildRequires:  pkgconfig(wlroots-0.20)
 
-# River 0.4.7 requires zig 0.16, which openSUSE does not package. Point this
+# River 0.5.1 requires zig 0.16, which openSUSE does not package. Point this
 # macro at the verified upstream toolchain when building the RPM:
 #   rpmbuild --define 'zig %{_builddir}/../zig-0.16.0/zig' ...
 %{!?zig: %global zig zig}
@@ -52,7 +52,10 @@ cargo build --release
 # Build the pinned River release from vendored source. A package without River
 # is unusable, so dependency or compiler failures must fail the build.
 cd vendor/river
-%{zig} build -Doptimize=ReleaseSafe -Dxwayland
+# -Dcpu=baseline: zig targets the build machine's CPU by default, which made
+# the packaged River use AVX-512 from the CI runner and die with SIGILL
+# ("Illegal instruction") on most desktop CPUs.
+%{zig} build -Doptimize=ReleaseSafe -Dxwayland -Dcpu=baseline
 cd ../..
 
 %install
