@@ -2,16 +2,18 @@
 
 ## Summary
 
-<!-- Here goes a general summary of what this release is about -->
+Keep tab bars and Waybar out of view until their reveal modifier is held.
 
 ## Upgrading
 
-<!-- Here goes notes on how to upgrade from previous versions, including config changes, removed or renamed bindings and actions, and required River versions -->
+Requires River 0.4.7 or later (XKB bindings protocol v3).
 
 ## New Features
 
-<!-- Here goes the main new features and examples or instructions on how to use them -->
+Set `general.reveal_modifier` in `config.toml` (default: `super`). For Waybar,
+configure `start_hidden`, `on-sigusr1: show`, and `on-sigusr2: hide`; see the
+README and shipped Waybar example.
 
 ## Bug Fixes
 
-<!-- Here goes notable bug fixes that are worth a special mention or explanation -->
+No additional bug fixes.

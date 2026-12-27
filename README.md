@@ -46,6 +46,7 @@ The result: a predictable, stable workspace that doesn't rearrange itself.
 ### Tiling
 - **Static split tree** — manual horizontal/vertical splits with adjustable ratios
 - **Tabbed frames** — multiple windows per frame; click the tab bar or use the profile's tab bindings to switch
+- **Modifier-revealed tab bars** — tab bars stay hidden until the configured modifier is held
 - **Empty frame indicators** — visible wireframe cells waiting for windows
 - **Cross-monitor focus & move** — seamless window movement between outputs with edge-position matching
 - **Resize mode** — `Super+R` enters resize mode with absolute direction semantics
@@ -100,7 +101,7 @@ The result: a predictable, stable workspace that doesn't rearrange itself.
 
 ### Requirements
 
-- [River](https://codeberg.org/river/river) 0.4.x+ (uses `river-window-management-v1` protocol)
+- [River](https://codeberg.org/river/river) 0.4.7+ (requires XKB bindings v3)
 - Rust 1.85+ (Edition 2024)
 - `waybar` for status bar
 - `foot` or another Wayland terminal
@@ -444,6 +445,30 @@ Instead of polling, waybar modules use `subscribe-workspace` for zero-overhead u
     "on-click": "notion-ctl switch-workspace main"
 }
 ```
+
+### Modifier-revealed tab bars and Waybar
+
+Tab bars are hidden by default and appear while the configured modifier is
+held. Set `general.reveal_modifier` to a modifier name or combination, for
+example `"super"`, `"shift"`, or `"ctrl+alt"`. Unrecognized and non-bindable
+modifiers are rejected at startup.
+
+Waybar can follow the same visibility state. Add these top-level entries to
+your Waybar configuration (also shown in
+`config-examples/waybar/config.jsonc`):
+
+```jsonc
+"start_hidden": true,
+"on-sigusr1": "show",
+"on-sigusr2": "hide"
+```
+
+The WM signals Waybar to show or hide its surface, including its modules and
+tray indicators. Other status bars need their own signal adapter; River does
+not provide a generic request for hiding another client's layer-shell surface.
+Modifier updates are reported as state changes, not as an initial snapshot,
+so a modifier already held when notion-river starts is detected on its next
+state change.
 
 ## Configuration
 
