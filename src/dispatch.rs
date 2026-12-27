@@ -17,7 +17,8 @@ use crate::protocol::{
     river_output_v1::RiverOutputV1, river_pointer_binding_v1::RiverPointerBindingV1,
     river_seat_v1::RiverSeatV1, river_shell_surface_v1::RiverShellSurfaceV1,
     river_window_manager_v1::RiverWindowManagerV1, river_window_v1::RiverWindowV1,
-    river_xkb_binding_v1::RiverXkbBindingV1, river_xkb_bindings_v1::RiverXkbBindingsV1,
+    river_xkb_binding_v1::RiverXkbBindingV1, river_xkb_bindings_seat_v1::RiverXkbBindingsSeatV1,
+    river_xkb_bindings_v1::RiverXkbBindingsV1,
     zwlr_output_configuration_v1::ZwlrOutputConfigurationV1,
     zwlr_output_configuration_head_v1::ZwlrOutputConfigurationHeadV1,
     zwlr_output_head_v1::ZwlrOutputHeadV1, zwlr_output_manager_v1::ZwlrOutputManagerV1,
@@ -344,7 +345,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for AppData {
         {
             const WM_MIN_VERSION: u32 = 4;
             const WM_VERSION: u32 = 5;
-            const XKB_MIN_VERSION: u32 = 2;
+            const XKB_MIN_VERSION: u32 = 3;
             const XKB_VERSION: u32 = 3;
             match interface.as_str() {
                 "river_window_manager_v1" => {
@@ -364,7 +365,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for AppData {
                 }
                 "river_xkb_bindings_v1" => {
                     if version < XKB_MIN_VERSION {
-                        log::error!("river_xkb_bindings_v1 v{version}, need >= v{XKB_MIN_VERSION}");
+                        log::error!(
+                            "river_xkb_bindings_v1 v{version}, need >= v{XKB_MIN_VERSION} (River 0.4.7+)"
+                        );
                         std::process::exit(1);
                     }
                     let xkb = registry.bind::<RiverXkbBindingsV1, _, _>(
@@ -1024,6 +1027,24 @@ impl Dispatch<RiverXkbBindingV1, ObjectId> for AppData {
     }
 }
 
+impl Dispatch<RiverXkbBindingsSeatV1, ObjectId> for AppData {
+    fn event(
+        state: &mut Self,
+        _proxy: &RiverXkbBindingsSeatV1,
+        event: <RiverXkbBindingsSeatV1 as Proxy>::Event,
+        data: &ObjectId,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        use crate::protocol::river_xkb_bindings_seat_v1::Event;
+        if let Event::ModifiersUpdate { new, .. } = event
+            && let Some(visible) = state.wm.update_seat_modifiers(data, new.bits())
+        {
+            crate::status_bar::set_visible(visible);
+        }
+    }
+}
+
 // ── Pointer Bindings ─────────────────────────────────────────────────────
 
 impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
@@ -1080,10 +1101,11 @@ impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
                             let (_, rect) = layouts.iter().find(|(id, _)| *id == fid)?;
                             Some((frame, *rect))
                         })?;
-                    let on_tab_bar = ptr_x >= rect.x
+                    let on_tab_bar = state.wm.reveal_modifier_held
+                        && ptr_x >= rect.x
                         && ptr_x < rect.x + rect.width
                         && ptr_y >= rect.y
-                        && ptr_y < rect.y + crate::decorations::TAB_BAR_HEIGHT + border;
+                        && ptr_y < rect.y + state.wm.tab_bar_height() + border;
                     if !on_tab_bar || frame.windows.len() <= 1 {
                         return None;
                     }
@@ -1120,7 +1142,7 @@ impl Dispatch<RiverPointerBindingV1, ObjectId> for AppData {
                                 .map(|(_, r)| {
                                     (
                                         r.x + border,
-                                        r.y + border + crate::decorations::TAB_BAR_HEIGHT,
+                                        r.y + border + state.wm.tab_bar_height(),
                                     )
                                 })
                         });

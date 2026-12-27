@@ -5,7 +5,6 @@ use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
 use wayland_client::{Proxy, QueueHandle};
 use std::collections::HashSet;
 
-use crate::decorations::TAB_BAR_HEIGHT;
 use crate::layout::{FrameId, Rect};
 use crate::protocol::river_window_manager_v1::RiverWindowManagerV1;
 use crate::protocol::river_window_v1::Edges;
@@ -19,6 +18,7 @@ pub(crate) fn tiled_window_dimensions(
     rect: Rect,
     border: i32,
     fixed: Option<(i32, i32)>,
+    tab_bar_height: i32,
 ) -> (i32, i32) {
     if let Some((fw, fh)) = fixed {
         (fw, fh)
@@ -26,7 +26,7 @@ pub(crate) fn tiled_window_dimensions(
         let bw = border * 2;
         (
             (rect.width - bw).max(0),
-            (rect.height - bw - TAB_BAR_HEIGHT).max(0),
+            (rect.height - bw - tab_bar_height).max(0),
         )
     }
 }
@@ -35,6 +35,7 @@ impl WindowManager {
     pub(crate) fn apply_window_management(&mut self, _wm_proxy: &RiverWindowManagerV1) {
         let gap = self.config.general.gap as i32;
         let border = self.config.general.border_width;
+        let tab_bar_height = self.tab_bar_height();
 
         // For each visible workspace, calculate layout and apply dimensions
         for ws in &self.workspaces.workspaces {
@@ -63,7 +64,8 @@ impl WindowManager {
                                 fi,
                             )
                         });
-                        let (pw, ph) = tiled_window_dimensions(*rect, border as i32, fixed);
+                        let (pw, ph) =
+                            tiled_window_dimensions(*rect, border as i32, fixed, tab_bar_height);
                         // Only propose dimensions when they actually changed —
                         // avoids triggering client-side resize popups on every
                         // render cycle (e.g. contour's size_indicator_on_resize).
@@ -226,11 +228,15 @@ impl WindowManager {
             .filter(|win| !win.floating && !win.closed)
             .map(|win| win.id)
             .collect();
-        self.decorations.cleanup(&tiled_ids);
+        if self.reveal_modifier_held {
+            self.decorations.cleanup(&tiled_ids);
+        } else {
+            self.decorations.cleanup(&[]);
+        }
 
         let gap = self.config.general.gap as i32;
         let border = self.config.general.border_width as i32;
-        let tab_bar_h = TAB_BAR_HEIGHT;
+        let tab_bar_h = self.tab_bar_height();
         let active_color = parse_hex_color(&self.config.appearance.active_border);
         let inactive_color = parse_hex_color(&self.config.appearance.inactive_border);
 
@@ -365,7 +371,7 @@ impl WindowManager {
 
         // Draw tab bars and empty frame indicators
         if let (Some(shm), Some(compositor)) = (shm, compositor) {
-            for cmd in &draw_cmds {
+            for cmd in draw_cmds.iter().filter(|_| self.reveal_modifier_held) {
                 let frame = self
                     .workspaces
                     .workspaces

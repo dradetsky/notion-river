@@ -19,6 +19,7 @@ use crate::protocol::{
     river_window_manager_v1::RiverWindowManagerV1,
     river_window_v1::{Edges, RiverWindowV1},
     river_xkb_binding_v1::RiverXkbBindingV1,
+    river_xkb_bindings_seat_v1::RiverXkbBindingsSeatV1,
     river_xkb_bindings_v1::RiverXkbBindingsV1,
 };
 
@@ -122,6 +123,12 @@ pub struct WindowManager {
     pub normal_bindings: Vec<Binding>,
     /// Resize mode bindings.
     pub resize_bindings: Vec<Binding>,
+    /// Modifier bitmask that reveals tab bars and the configured status bar.
+    pub reveal_modifier_mask: u32,
+    /// Whether the configured reveal modifier is currently active on any seat.
+    pub reveal_modifier_held: bool,
+    /// Whether the initial status-bar visibility has been synchronized.
+    status_bar_visibility_synced: bool,
     /// Modifier mask for the move (LMB) / resize (RMB) pointer bindings:
     /// the configured leader. Fixed at startup, like the key bindings.
     pub pointer_modifiers: u32,
@@ -240,6 +247,8 @@ pub struct Seat {
     pub hovered: Option<RiverWindowV1>,
     pub interacted: Option<RiverWindowV1>,
     pub xkb_bindings: HashMap<ObjectId, XkbBindingEntry>,
+    pub modifier_watch: Option<RiverXkbBindingsSeatV1>,
+    pub active_modifiers: u32,
     pub pointer_bindings: HashMap<ObjectId, PointerBindingEntry>,
     pub pending_action: Action,
     pub op: SeatOp,
@@ -342,6 +351,14 @@ impl WindowManager {
     pub fn new(config: Config) -> Self {
         let leaders = Leaders::from_config(&config);
         let (normal_cfgs, resize_cfgs) = get_profile_bindings(&config, &leaders);
+        let reveal_modifier_mask =
+            match crate::bindings::parse_modifiers_strict(&config.general.reveal_modifier) {
+                Ok(mask) => mask,
+                Err(error) => {
+                    log::error!("Invalid general.reveal_modifier: {error}");
+                    0
+                }
+            };
         let physical = config.general.physical_keys;
         let layout_idx = config.general.physical_layout_index;
 
@@ -373,6 +390,9 @@ impl WindowManager {
             mode: InputMode::Normal,
             normal_bindings,
             resize_bindings,
+            reveal_modifier_mask,
+            reveal_modifier_held: false,
+            status_bar_visibility_synced: false,
             pointer_modifiers: leaders.leader_mask(),
             decorations: DecorationManager::new(),
             empty_frames: EmptyFrameManager::new(),
@@ -426,12 +446,19 @@ impl WindowManager {
         self.remove_closed_outputs();
         self.remove_closed_windows();
         self.remove_closed_seats();
+        if let Some(visible) = self.refresh_reveal_modifier_state() {
+            crate::status_bar::set_visible(visible);
+        }
         if crate::state::restore_output_workspaces(&mut self.workspaces, &self.saved_output_workspaces) {
             self.saved_output_workspaces.clear();
         }
         self.sync_window_titles();
         self.init_new_windows();
         self.init_new_seats(river_xkb, qh);
+        if !self.status_bar_visibility_synced {
+            crate::status_bar::set_visible(self.reveal_modifier_held);
+            self.status_bar_visibility_synced = true;
+        }
         let t_init = manage_t0.elapsed();
 
         // Check if any keyboard action is pending (before handle_pending_actions consumes it)
@@ -1013,15 +1040,16 @@ impl WindowManager {
                 self.app_bindings
                     .fixed_dimensions_for(&w.app_id, &ws.name, fi)
             });
+            let tab_bar_height = self.tab_bar_height();
             let (width, height) =
-                crate::rendering::tiled_window_dimensions(rect, border, fixed);
+                crate::rendering::tiled_window_dimensions(rect, border, fixed, tab_bar_height);
 
             let anchor = if active_win.is_some() {
                 Rect::new(
                     rect.x + border,
-                    rect.y + border + crate::decorations::TAB_BAR_HEIGHT,
+                    rect.y + border + tab_bar_height,
                     (rect.width - border * 2).max(1),
-                    (rect.height - border * 2 - crate::decorations::TAB_BAR_HEIGHT).max(1),
+                    (rect.height - border * 2 - tab_bar_height).max(1),
                 )
             } else {
                 rect
@@ -1170,6 +1198,9 @@ impl WindowManager {
             if seat.removed {
                 for entry in seat.xkb_bindings.values() {
                     entry.proxy.destroy();
+                }
+                if let Some(watch) = &seat.modifier_watch {
+                    watch.destroy();
                 }
                 for entry in seat.pointer_bindings.values() {
                     entry.proxy.destroy();
@@ -1409,6 +1440,11 @@ impl WindowManager {
                 self.normal_bindings.len(),
                 self.resize_bindings.len()
             );
+            let modifier_watch = river_xkb.get_seat(&seat.proxy, qh, seat.proxy.id());
+            modifier_watch
+                .modifiers_watch(Modifiers::from_bits_truncate(self.reveal_modifier_mask));
+            seat.modifier_watch = Some(modifier_watch);
+
             // Register normal mode bindings
             for binding in &self.normal_bindings {
                 let mods = Modifiers::from_bits_truncate(binding.modifiers);
@@ -1739,6 +1775,35 @@ impl WindowManager {
         }
         self.last_applied_binding_mode = Some(desired);
     }
+
+    pub(crate) fn update_seat_modifiers(
+        &mut self,
+        seat_id: &ObjectId,
+        modifiers: u32,
+    ) -> Option<bool> {
+        self.seats.get_mut(seat_id)?.active_modifiers = modifiers;
+        self.refresh_reveal_modifier_state()
+    }
+
+    fn refresh_reveal_modifier_state(&mut self) -> Option<bool> {
+        let held = self.seats.values().any(|seat| {
+            self.reveal_modifier_mask != 0
+                && seat.active_modifiers & self.reveal_modifier_mask == self.reveal_modifier_mask
+        });
+        if held == self.reveal_modifier_held {
+            return None;
+        }
+        self.reveal_modifier_held = held;
+        Some(held)
+    }
+
+    pub(crate) fn tab_bar_height(&self) -> i32 {
+        if self.reveal_modifier_held {
+            crate::decorations::TAB_BAR_HEIGHT
+        } else {
+            0
+        }
+    }
 }
 
 // ── Type constructors ────────────────────────────────────────────────────
@@ -1753,6 +1818,8 @@ impl Seat {
             hovered: None,
             interacted: None,
             xkb_bindings: HashMap::new(),
+            modifier_watch: None,
+            active_modifiers: 0,
             pointer_bindings: HashMap::new(),
             pending_action: Action::None,
             op: SeatOp::None,
@@ -1851,6 +1918,7 @@ mod tests {
 
     fn make_test_wm(root: SplitNode) -> WindowManager {
         let mut wm = WindowManager::new(Config::default());
+        wm.reveal_modifier_held = true;
         wm.config.general.gap = 4;
         wm.config.general.border_width = 2;
         wm.workspaces = WorkspaceManager::new(&wm.config.workspaces, 0.5);
@@ -1869,7 +1937,7 @@ mod tests {
         wm
     }
 
-    fn insert_inert_seat(wm: &mut WindowManager, op: SeatOp, op_release: bool) {
+    fn insert_inert_seat(wm: &mut WindowManager, op: SeatOp, op_release: bool) -> ObjectId {
         let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
         let conn = wayland_client::Connection::from_socket(socket).unwrap();
         let backend = conn.backend().downgrade();
@@ -1878,7 +1946,8 @@ mod tests {
         let mut seat = Seat::new(proxy);
         seat.op = op;
         seat.op_release = op_release;
-        wm.seats.insert(id, seat);
+        wm.seats.insert(id.clone(), seat);
+        id
     }
 
     #[test]
@@ -1892,6 +1961,54 @@ mod tests {
         // Default placement (not from a binding): never reveal.
         assert!(!should_reveal_bound_workspace(false, false, false));
         assert!(!should_reveal_bound_workspace(false, false, true));
+    }
+
+    #[test]
+    fn reveal_modifier_tracks_combinations_across_seats() {
+        let mut wm = WindowManager::new(Config::default());
+        wm.reveal_modifier_mask =
+            crate::bindings::modifiers::CTRL | crate::bindings::modifiers::MOD1;
+        let first = insert_inert_seat(&mut wm, SeatOp::None, false);
+        let second = insert_inert_seat(&mut wm, SeatOp::None, false);
+
+        assert_eq!(
+            wm.update_seat_modifiers(&first, crate::bindings::modifiers::CTRL),
+            None
+        );
+        assert_eq!(
+            wm.update_seat_modifiers(
+                &second,
+                crate::bindings::modifiers::CTRL | crate::bindings::modifiers::MOD1
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            wm.update_seat_modifiers(&first, 0),
+            None,
+            "one seat releasing must not hide another seat's active reveal"
+        );
+        assert_eq!(
+            wm.update_seat_modifiers(&second, crate::bindings::modifiers::CTRL),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn tiled_client_geometry_omits_tab_bar_until_revealed() {
+        let rect = Rect::new(0, 0, 500, 300);
+        let mut wm = WindowManager::new(Config::default());
+        assert_eq!(wm.tab_bar_height(), 0);
+        assert_eq!(
+            crate::rendering::tiled_window_dimensions(rect, 2, None, wm.tab_bar_height()),
+            (496, 296)
+        );
+
+        wm.reveal_modifier_held = true;
+        assert_eq!(wm.tab_bar_height(), TAB_BAR_HEIGHT);
+        assert_eq!(
+            crate::rendering::tiled_window_dimensions(rect, 2, None, wm.tab_bar_height()),
+            (496, 272)
+        );
     }
 
     #[test]

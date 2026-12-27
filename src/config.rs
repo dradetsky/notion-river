@@ -77,6 +77,9 @@ pub struct BindingsConfig {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
+    /// Modifier flags that reveal tab bars and the configured status bar.
+    pub reveal_modifier: String,
+
     /// Use physical key positions (layout index 0) instead of logical keysyms.
     /// This makes keybindings work identically across keyboard layouts.
     pub physical_keys: bool,
@@ -407,6 +410,7 @@ impl Default for Config {
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
+            reveal_modifier: "super".to_string(),
             physical_keys: true,
             physical_layout_index: 0,
             focus_follows_mouse: true,
@@ -778,6 +782,19 @@ mod tests {
         let cfg3: Config =
             toml::from_str(example2).expect("config-examples/notion-river.toml must parse");
         assert_eq!(cfg3.active_profile(), "i3_neo");
+    }
+
+    #[test]
+    fn reveal_modifier_defaults_to_super_and_is_configurable() {
+        assert_eq!(Config::default().general.reveal_modifier, "super");
+        let config: Config = toml::from_str(
+            r#"
+            [general]
+            reveal_modifier = "ctrl+alt"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.general.reveal_modifier, "ctrl+alt");
     }
 }
 

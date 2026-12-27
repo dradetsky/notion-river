@@ -63,6 +63,26 @@ pub fn parse_modifiers(s: &str) -> u32 {
     mods
 }
 
+/// Parse modifier names strictly for settings where an empty or misspelled
+/// modifier would leave the feature unusable.
+pub fn parse_modifiers_strict(s: &str) -> Result<u32, String> {
+    let mut mods = 0u32;
+    for part in s.split('+') {
+        let part = part.trim();
+        if part.is_empty() {
+            return Err("modifier must not be empty".to_string());
+        }
+        mods |= modifier_bit(part)
+            .ok_or_else(|| format!("unknown or unbindable modifier '{part}'"))?;
+    }
+
+    if mods == 0 {
+        Err("at least one modifier is required".to_string())
+    } else {
+        Ok(mods)
+    }
+}
+
 // ── Leader placeholders ──────────────────────────────────────────────────
 
 /// Placeholder for the primary modifier in binding modifier strings.
@@ -809,8 +829,24 @@ mod tests {
                         b.key
                     );
                 }
+
             }
         }
+    }
+
+    #[test]
+    fn strict_modifier_parser_accepts_modifier_combinations() {
+        assert_eq!(
+            parse_modifiers_strict("super+shift").unwrap(),
+            modifiers::MOD4 | modifiers::SHIFT
+        );
+    }
+
+    #[test]
+    fn strict_modifier_parser_rejects_empty_unknown_and_unbindable_modifiers() {
+        assert!(parse_modifiers_strict("").is_err());
+        assert!(parse_modifiers_strict("super+unknown").is_err());
+        assert!(parse_modifiers_strict("mod2").is_err());
     }
 
     #[test]
