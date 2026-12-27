@@ -451,7 +451,8 @@ Instead of polling, waybar modules use `subscribe-workspace` for zero-overhead u
 Tab bars are hidden by default and appear while the configured modifier is
 held. Set `general.reveal_modifier` to a modifier name or combination, for
 example `"super"`, `"shift"`, or `"ctrl+alt"`. Unrecognized and non-bindable
-modifiers are rejected at startup.
+modifiers are rejected at startup. Restart notion-river after changing this
+setting; the watched modifier is registered when the WM starts.
 
 Waybar can follow the same visibility state. Add these top-level entries to
 your Waybar configuration (also shown in
